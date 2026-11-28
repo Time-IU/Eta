@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.EtaTrace
@@ -59,7 +60,7 @@ internal object TaskCompletionNotifier {
             }
         }
         runCatching {
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val manager = QueuedNotifications(context)
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL,

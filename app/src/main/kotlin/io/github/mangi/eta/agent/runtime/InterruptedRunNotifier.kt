@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.core.EtaTrace
 
 /**
@@ -24,7 +25,7 @@ internal object InterruptedRunNotifier {
         val count = runCatching { AgentRunCheckpointStore.list(app).size }.getOrDefault(0)
         if (count <= 0) return
         runCatching {
-            val manager = app.getSystemService(NotificationManager::class.java)
+            val manager = QueuedNotifications(app)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL, "未完成的会话", NotificationManager.IMPORTANCE_DEFAULT),
             )

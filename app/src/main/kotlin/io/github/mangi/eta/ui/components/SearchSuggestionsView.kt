@@ -43,7 +43,7 @@ internal fun SearchSuggestionsView(html: String, modifier: Modifier = Modifier) 
                 }
             },
             onRelease = SearchSuggestionsWebView::release,
-            modifier = modifier.fillMaxWidth().height(with(density) { contentHeightPx.toDp() }.coerceIn(48.dp, 480.dp)),
+            modifier = modifier.chatHorizontalScrollRegion().fillMaxWidth().height(with(density) { contentHeightPx.toDp() }.coerceIn(48.dp, 480.dp)),
         )
     }
 }

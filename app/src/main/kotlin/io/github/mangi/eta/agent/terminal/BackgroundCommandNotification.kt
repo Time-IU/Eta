@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.MainActivity
 
@@ -14,7 +15,7 @@ internal object BackgroundCommandNotification {
     private const val NOTIFICATION_ID = 1124
 
     fun show(context: Context, task: DetachedTask) {
-        val manager = context.getSystemService(NotificationManager::class.java)
+        val manager = QueuedNotifications(context)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "后台命令结果", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_TERMINAL),
@@ -37,6 +38,6 @@ internal object BackgroundCommandNotification {
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        if (manager.areNotificationsEnabled()) manager.notify(task.id, NOTIFICATION_ID, notification)
+        manager.notify(task.id, NOTIFICATION_ID, notification)
     }
 }

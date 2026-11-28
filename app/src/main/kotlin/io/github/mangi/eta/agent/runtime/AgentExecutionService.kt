@@ -31,7 +31,8 @@ internal class AgentExecutionService : Service() {
         AndroidAgentLogger.warn("Execution task stop failed: type=${failure.safeLogType()}")
     }
     private val owner = ownerSequence.incrementAndGet()
-    private var foregroundActive = false
+    @Volatile private var foregroundActive = false
+    private var retiring = false
     @Volatile private var startRejected = false
     private var cachedLargeIcon: Icon? = null
 
@@ -76,8 +77,20 @@ internal class AgentExecutionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        val wasCurrent = instance === this
+        if (wasCurrent) instance = null
         cachedLargeIcon = null
+        foregroundActive = false
+        retiring = true
+        // Drain a notify already inside Binder before final cleanup. Never remove a successor's
+        // card deliberately; if a successor starts during this Binder call, its queued snapshot
+        // follows this cancellation on the same worker and restores the current owner's notice.
+        if (wasCurrent) notificationWork.cancel(NOTIFICATION_ID) {
+            if (instance == null) {
+                val manager = applicationContext.getSystemService(NotificationManager::class.java)
+                manager.cancel(NOTIFICATION_ID)
+            }
+        }
         // 销毁时同样收回本服务拥有的任务。回收在独立有界工作线程上完成，不阻塞 Main。
         stopQueue.close(leases.drainOwner(owner))
         super.onDestroy()
@@ -91,12 +104,33 @@ internal class AgentExecutionService : Service() {
     }
 
     private fun refreshNotification() {
-        if (leases.closeOwnerIfIdle(owner)) {
-            foregroundActive = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        } else {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        if (retiring) return
+        if (leases.count() == 0) {
+            // Fence all in-flight ordinary notify calls BEFORE removing the foreground notice.
+            // While retiring, new starts only update lease/state; the continuation rechecks them.
+            retiring = true
+            notificationWork.cancel(NOTIFICATION_ID) {
+                mainHandler.post {
+                    if (instance !== this) return@post
+                    retiring = false
+                    if (leases.closeOwnerIfIdle(owner)) {
+                        foregroundActive = false
+                        // Required FGS lifecycle remains on main, not an ordinary queued cancel.
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    } else {
+                        refreshNotification()
+                    }
+                }
+            }
+        } else if (foregroundActive) {
+            val snapshot = notification()
+            notificationWork.publish(NOTIFICATION_ID) {
+                if (instance === this && foregroundActive) {
+                    val manager = getSystemService(NotificationManager::class.java)
+                    manager.notify(NOTIFICATION_ID, snapshot)
+                }
+            }
         }
     }
 
@@ -167,7 +201,11 @@ internal class AgentExecutionService : Service() {
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
         private const val BRAND_COLOR = 0xFF4285F4.toInt()
         private const val LARGE_ICON_DP = 48f
-        private val leases = ExecutionLeaseRegistry()
+        private val leases = ExecutionLeaseRegistry(TaskCpuWakeLock::updateLeases)
+        // Separate single-key mailbox: progress notification floods cannot consume this stop fence.
+        private val notificationWork = CoalescingWorkQueue<Int>(capacity = 1, onFailure = { failure ->
+            AndroidAgentLogger.warn("Execution notification failed: type=${failure.safeLogType()}")
+        })
         private val ownerSequence = AtomicLong()
         private val mainHandler = Handler(Looper.getMainLooper())
         @Volatile private var instance: AgentExecutionService? = null
@@ -183,6 +221,7 @@ internal class AgentExecutionService : Service() {
             mainHandler.post {
                 runStatus = status
                 this.activeRunCount = activeRunCount
+                TaskCpuWakeLock.updateRuns(context, activeRunCount)
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
                 val text = executionText(context, status, count)
                 if (text == publishedStatusText) return@post
@@ -205,10 +244,12 @@ internal class AgentExecutionService : Service() {
             context: Context,
             id: String,
             allowBoundFallback: Boolean = false,
+            keepCpuAwake: Boolean = false,
             onStop: () -> Unit,
         ): Boolean {
             if (instance?.startRejected == true) return false
-            if (!leases.acquire(id, allowBoundFallback, onStop)) return true
+            TaskCpuWakeLock.initialize(context)
+            if (!leases.acquire(id, allowBoundFallback, keepCpuAwake, onStop)) return true
             return try {
                 context.applicationContext.startForegroundService(Intent(context, AgentExecutionService::class.java))
                 true

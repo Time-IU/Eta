@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.display
 
+import io.github.mangi.eta.testsupport.awaitNotificationCondition
 import android.Manifest
 import android.app.Application
 import android.app.Notification
@@ -73,6 +74,7 @@ class MainScreenFallbackNotificationTest {
         notification.actions[0].actionIntent.send()
         ShadowLooper.idleMainLooper()
         assertEquals(MainScreenFallbackDecision.ALLOWED, decision.get(3, TimeUnit.SECONDS))
+        awaitNotificationCondition { shadowOf(manager).allNotifications.isEmpty() }
         assertTrue(shadowOf(manager).allNotifications.isEmpty())
     }
 
@@ -83,6 +85,7 @@ class MainScreenFallbackNotificationTest {
         old.actions[1].actionIntent.send()
         ShadowLooper.idleMainLooper()
         assertEquals(MainScreenFallbackDecision.DENIED, first.get(3, TimeUnit.SECONDS))
+        awaitNotificationCondition { shadowOf(manager).allNotifications.isEmpty() }
         val next = submit("new-run")
         val current = waitForNotification()
         old.actions[0].actionIntent.send()
@@ -104,6 +107,7 @@ class MainScreenFallbackNotificationTest {
         assertFalse(result.isDone)
         MainScreenFallbackApproval.cancelOwner("cancelled-run")
         assertEquals(MainScreenFallbackDecision.CANCELLED, result.get(3, TimeUnit.SECONDS))
+        awaitNotificationCondition { shadowOf(manager).allNotifications.isEmpty() }
         assertTrue(shadowOf(manager).allNotifications.isEmpty())
     }
 
@@ -133,6 +137,7 @@ class MainScreenFallbackNotificationTest {
             }
         } finally {
             MainScreenFallbackApproval.cancelAll()
+            awaitNotificationCondition { shadowOf(manager).allNotifications.isEmpty() }
             executor.shutdownNow()
         }
     }

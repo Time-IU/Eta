@@ -105,7 +105,7 @@ internal object RunProgressNotifier {
         // 否则第一张卡要等 10 秒 tick 才出现。
         val app = appContext
         if (app != null) {
-            runCatching { manager(app).cancel(SessionNotificationIds.IDLE_NOTIFICATION_ID) }
+            cancel(app, SessionNotificationIds.IDLE_NOTIFICATION_ID)
             post()
         }
         EtaTrace.log("run.progress.start", "开始汇报运行进度（多卡）")
@@ -222,18 +222,19 @@ internal object RunProgressNotifier {
         }
         val card = cards.values.firstOrNull { it.runId == runId } ?: return
         cards.remove(card.key)
+        dirtyCards.remove(card.key)
         delegatedRuns.remove(runId)
         // 先算好要撤的 ID 再释放映射：ID 分配器与通知管理器都按同一张卡走。
         val cardId = SessionNotificationIds.idFor(card.key)
         SessionNotificationIds.release(card.key)
         val app = appContext ?: return
-        runCatching { manager(app).cancel(cardId) }
+        cancel(app, cardId)
         if (cards.isNotEmpty()) return
         active = false
         handler.removeCallbacks(tick)
         if (pinned) publishIdle(app) else {
             idle = false
-            runCatching { manager(app).cancel(SessionNotificationIds.IDLE_NOTIFICATION_ID) }
+            cancel(app, SessionNotificationIds.IDLE_NOTIFICATION_ID)
         }
     }
 
@@ -246,17 +247,20 @@ internal object RunProgressNotifier {
         val app = appContext ?: context.applicationContext
         val keys = cards.keys.toList()
         cards.clear()
+        dirtyCards.clear()
+        handler.removeCallbacks(flush)
+        flushScheduled = false
         delegatedRuns.clear()
         active = false
         runningCount = 0
         handler.removeCallbacks(tick)
         keys.forEach { key ->
-            runCatching { manager(app).cancel(SessionNotificationIds.idFor(key)) }
+            cancel(app, SessionNotificationIds.idFor(key))
             SessionNotificationIds.release(key)
         }
         if (pinned) publishIdle(app) else {
             idle = false
-            runCatching { manager(app).cancel(SessionNotificationIds.IDLE_NOTIFICATION_ID) }
+            cancel(app, SessionNotificationIds.IDLE_NOTIFICATION_ID)
         }
         EtaTrace.log("run.progress.stop", reason)
     }
@@ -272,7 +276,7 @@ internal object RunProgressNotifier {
         if (active || cards.isNotEmpty()) return
         if (pinned) publishIdle(app) else {
             idle = false
-            runCatching { manager(app).cancel(SessionNotificationIds.IDLE_NOTIFICATION_ID) }
+            cancel(app, SessionNotificationIds.IDLE_NOTIFICATION_ID)
         }
     }
 
@@ -292,7 +296,7 @@ internal object RunProgressNotifier {
         appContext = app
         if (active && cards.isNotEmpty()) {
             cards.keys.toList().forEach { key ->
-                runCatching { manager(app).cancel(SessionNotificationIds.idFor(key)) }
+                cancel(app, SessionNotificationIds.idFor(key))
             }
             post()
             return
@@ -315,7 +319,10 @@ internal object RunProgressNotifier {
             if (Build.VERSION.SDK_INT >= LIVE_UPDATE_SDK && FluidNotificationPolicy.allowsFluid()) {
                 LiveUpdateContract.request(builder, "空闲", true)
             }
-            manager(app).notify(SessionNotificationIds.IDLE_NOTIFICATION_ID, builder.build())
+            val notification = builder.build()
+            NotificationWork.publish(SessionNotificationIds.IDLE_NOTIFICATION_ID) {
+                manager(app).notify(SessionNotificationIds.IDLE_NOTIFICATION_ID, notification)
+            }
         }
     }
 
@@ -331,9 +338,34 @@ internal object RunProgressNotifier {
     }
 
     private fun postCard(card: RunCard) {
-        val app = appContext ?: return
-        if (!active || card.runId in delegatedRuns) return
-        runCatching { manager(app).notify(SessionNotificationIds.idFor(card.key), build(app, card)) }
+        if (appContext == null || !active || card.runId in delegatedRuns) return
+        dirtyCards.add(card.key)
+        if (!flushScheduled) {
+            flushScheduled = true
+            handler.postDelayed(flush, 200L)
+        }
+    }
+
+    // Only the main looper touches cards/IDs. Worker receives an immutable notification snapshot.
+    private val dirtyCards = LinkedHashSet<String>()
+    private var flushScheduled = false
+    private val flush = Runnable {
+        flushScheduled = false
+        val keys = dirtyCards.toList()
+        dirtyCards.clear()
+        val app = appContext
+        if (app != null && active) keys.forEach { key ->
+            val card = cards[key]
+            if (card != null && card.runId !in delegatedRuns) runCatching {
+                val id = SessionNotificationIds.idFor(key)
+                val notification = build(app, card)
+                NotificationWork.publish(id) { manager(app).notify(id, notification) }
+            }
+        }
+    }
+
+    private fun cancel(app: Context, id: Int) {
+        NotificationWork.cancel(id) { app.getSystemService(NotificationManager::class.java).cancel(id) }
     }
 
     private fun build(app: Context, card: RunCard): Notification {
@@ -452,8 +484,11 @@ internal object RunProgressNotifier {
         else -> R.drawable.ic_progress_4
     }
 
+    // Called exclusively by the notification worker, including channel Binder calls.
+    private var channelReady = false
     private fun manager(app: Context): NotificationManager {
         val manager = app.getSystemService(NotificationManager::class.java)
+        if (channelReady) return manager
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Eta 实时活动", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "长任务运行时在流体云显示经过时间与当前动作"
@@ -463,6 +498,7 @@ internal object RunProgressNotifier {
             },
         )
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL) }
+        channelReady = true
         return manager
     }
 

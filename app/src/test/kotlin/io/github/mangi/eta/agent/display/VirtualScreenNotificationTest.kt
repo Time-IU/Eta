@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.display
 
+import io.github.mangi.eta.testsupport.awaitNotificationCondition
 import android.app.Application
 import android.app.NotificationManager
 import org.junit.Assert.*
@@ -19,6 +20,7 @@ class VirtualScreenNotificationTest {
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val manager = context.getSystemService(NotificationManager::class.java)
         VirtualScreenNotification.show(context, "first")
+        awaitNotificationCondition { manager.activeNotifications.size == 1 }
         val notification = manager.activeNotifications.single().notification
         val intent = shadowOf(notification.contentIntent).savedIntent
         // 旧的全屏查看页已删除：通知点击落到主界面。
@@ -28,8 +30,10 @@ class VirtualScreenNotificationTest {
         VirtualScreenNotification.cancel(context, "first")
         VirtualScreenNotification.show(context, "second")
         VirtualScreenNotification.cancel(context, "first")
+        awaitNotificationCondition { manager.activeNotifications.singleOrNull()?.tag == "second" }
         assertEquals("second", manager.activeNotifications.single().tag)
         VirtualScreenNotification.cancel(context, "second")
+        awaitNotificationCondition { manager.activeNotifications.isEmpty() }
         assertTrue(manager.activeNotifications.isEmpty())
     }
 }

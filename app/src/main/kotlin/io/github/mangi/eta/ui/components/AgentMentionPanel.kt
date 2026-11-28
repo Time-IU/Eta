@@ -60,7 +60,7 @@ internal fun AgentMentionPanel(
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).chatHorizontalScrollRegion(),
             singleLine = true,
             textStyle = TextStyle(
                 color = MiuixTheme.colorScheme.onSurface,

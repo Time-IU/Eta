@@ -24,7 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -471,7 +471,7 @@ private fun UserMessageBubble(
             LocalCustomMessageActionSlots.current?.let { actions ->
                 if (hasTextBubble && actionsEnabled) {
                     Row(
-                        modifier = Modifier.widthIn(max = 316.dp).horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.widthIn(max = 316.dp).chatHorizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) { actions() }
@@ -592,7 +592,7 @@ private fun UserMessageImages(
     val rowModifier = if (images.size > 2) {
         Modifier
             .widthIn(max = if (assistantOverlay) 248.dp else 316.dp)
-            .horizontalScroll(rememberScrollState())
+            .chatHorizontalScroll(rememberScrollState())
     } else {
         Modifier
     }
@@ -961,7 +961,7 @@ private fun AgentMessageBlock(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f, fill = false).chatHorizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {

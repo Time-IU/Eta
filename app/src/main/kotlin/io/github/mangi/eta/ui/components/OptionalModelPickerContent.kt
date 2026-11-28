@@ -101,6 +101,7 @@ internal fun OptionalModelPickerContent(
                 )
                 if (pickerState.providerGroups.size > 1) {
                     LazyRow(
+                        modifier = Modifier.chatHorizontalScrollRegion(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

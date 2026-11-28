@@ -5,12 +5,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatHorizontalScrollLockTest {
-    @Test fun tableLockIsReferenceCountedAndReleasesAfterPointerSequence() {
+    @Test fun overlappingAndNestedViewportsKeepIndependentReservations() {
         val lock = ChatHorizontalScrollLock()
-        val a = Any(); val b = Any()
+        val table = Any(); val code = Any()
         assertFalse(lock.active)
-        lock.acquire(a); assertTrue(lock.active)
-        lock.acquire(b); lock.release(a); assertTrue(lock.active)
-        lock.release(b); assertFalse(lock.active)
+        lock.acquire(table); assertTrue(lock.active)
+        lock.acquire(code); lock.release(table); assertTrue(lock.active)
+        lock.release(code); assertFalse(lock.active)
+    }
+
+    @Test fun repeatedReleaseAfterCancellationOrDisposalIsSafe() {
+        val lock = ChatHorizontalScrollLock(); val token = Any()
+        lock.acquire(token)
+        lock.release(token); lock.release(token)
+        assertFalse(lock.active)
+    }
+
+    @Test fun repeatedAcquireBySameViewportDoesNotLeak() {
+        val lock = ChatHorizontalScrollLock(); val token = Any()
+        lock.acquire(token); lock.acquire(token); lock.release(token)
+        assertFalse(lock.active)
+    }
+
+    @Test fun unrelatedReleaseDoesNotUnlockAnActiveViewport() {
+        val lock = ChatHorizontalScrollLock(); val token = Any()
+        lock.acquire(token); lock.release(Any()); assertTrue(lock.active)
+        lock.release(token); assertFalse(lock.active)
+    }
+
+    @Test fun reservationStaysActiveWithoutAnyScrollMovement() {
+        // No direction, offset or canScroll condition: an edge-started drag stays reserved.
+        val lock = ChatHorizontalScrollLock(); val token = Any()
+        lock.acquire(token)
+        repeat(20) { assertTrue(lock.active) }
+        lock.release(token); assertFalse(lock.active)
+    }
+
+    @Test fun laterOrdinaryTextGestureIsNotBlockedByEarlierScroller() {
+        val lock = ChatHorizontalScrollLock(); val token = Any()
+        lock.acquire(token); lock.release(token); assertFalse(lock.active)
+        val next = Any(); lock.acquire(next); assertTrue(lock.active)
+        lock.release(next); assertFalse(lock.active)
     }
 }

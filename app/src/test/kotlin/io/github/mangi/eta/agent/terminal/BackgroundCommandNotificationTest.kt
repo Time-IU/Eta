@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.terminal
 
+import io.github.mangi.eta.testsupport.awaitNotificationCondition
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -22,6 +23,9 @@ class BackgroundCommandNotificationTest {
             TerminalEnvironment.ANDROID, "/private/log", 1, commandTask = true, description = "生成报告",
             completedAt = 2, exitCode = 0)
         BackgroundCommandNotification.show(context, task)
+        awaitNotificationCondition {
+            context.getSystemService(NotificationManager::class.java).activeNotifications.size == 1
+        }
         val notification = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
         assertEquals("后台命令已完成", notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("生成报告", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())

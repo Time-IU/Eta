@@ -78,7 +78,7 @@ internal object AgentExperienceReview {
         previous?.cancel()
         val appContext = context.applicationContext
         val lease = "review:${request.runId}"
-        if (!AgentExecutionService.acquire(appContext, lease) { controller.cancel() }) {
+        if (!AgentExecutionService.acquire(appContext, lease, keepCpuAwake = true) { controller.cancel() }) {
             active.compareAndSet(controller, null)
             return
         }

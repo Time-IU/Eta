@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRuntimeClient
 import io.github.mangi.eta.agent.runtime.FluidNotificationPolicy
@@ -116,7 +117,7 @@ internal object AgentLiveActivityBridge {
 
     fun publish(context: Context, spec: AgentLiveSpec) {
         val app = context.applicationContext
-        val manager = app.getSystemService(NotificationManager::class.java) ?: return
+        val manager = QueuedNotifications(app)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Eta 实时活动", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "长任务运行时在流体云显示进度与待确认动作"
@@ -131,7 +132,7 @@ internal object AgentLiveActivityBridge {
 
     fun clear(context: Context) {
         val app = context.applicationContext
-        val manager = app.getSystemService(NotificationManager::class.java) ?: return
+        val manager = QueuedNotifications(app)
         runCatching { manager.cancel(idFor(lastConversationKey)) }
         lastConversationKey = ""
     }

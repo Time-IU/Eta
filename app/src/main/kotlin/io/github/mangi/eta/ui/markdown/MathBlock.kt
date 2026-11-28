@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.markdown
 
 import android.graphics.Color as AndroidColor
 import android.webkit.WebView
+import io.github.mangi.eta.ui.components.chatHorizontalScrollRegion
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ internal fun MathBlockView(tex: String, modifier: Modifier = Modifier) {
     var height by remember(tex) { mutableStateOf(132) }
     AndroidView(
         modifier = modifier
+            .chatHorizontalScrollRegion()
             .fillMaxWidth()
             .height(height.dp),
         factory = { context ->

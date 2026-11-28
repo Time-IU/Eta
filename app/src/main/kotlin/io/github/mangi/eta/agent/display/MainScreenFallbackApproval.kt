@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Looper
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.toolDisplayNameResource
 import io.github.mangi.eta.ui.MainActivity
@@ -79,7 +80,7 @@ internal object MainScreenFallbackApproval {
 
     private data class Pending(
         val request: MainScreenFallbackRequest,
-        val manager: NotificationManager
+        val manager: QueuedNotifications
     )
 
     private val pending = ConcurrentHashMap<String, Pending>()
@@ -114,7 +115,8 @@ internal object MainScreenFallbackApproval {
             if (!appConflict) return MainScreenFallbackDecision.UNAVAILABLE
         }
         val ticket = MainScreenFallbackRequest(owner, appConflict = appConflict)
-        pending[ticket.token] = Pending(ticket, manager)
+        val delivery = QueuedNotifications(app)
+        pending[ticket.token] = Pending(ticket, delivery)
         try {
             val reasonText = app.getString(
                 when (reason) {
@@ -155,7 +157,7 @@ internal object MainScreenFallbackApproval {
                     ).build()
                 )
                 .build()
-            if (canNotify) manager.notify(ticket.token, NOTIFICATION_ID, notification)
+            if (canNotify) delivery.notify(ticket.token, NOTIFICATION_ID, notification)
             return ticket.await(isCancelled, stillAllowed)
         } catch (_: RuntimeException) {
             return MainScreenFallbackDecision.UNAVAILABLE
@@ -163,7 +165,7 @@ internal object MainScreenFallbackApproval {
             pending.remove(ticket.token)
             prompts.update { list -> list.filterNot { it.token == ticket.token } }
             ticket.resolve(MainScreenFallbackDecision.CANCELLED)
-            manager.cancel(ticket.token, NOTIFICATION_ID)
+            delivery.cancel(ticket.token, NOTIFICATION_ID)
         }
     }
 

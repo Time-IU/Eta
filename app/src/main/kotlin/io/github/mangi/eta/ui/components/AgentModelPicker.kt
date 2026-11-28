@@ -600,7 +600,7 @@ private fun ModelSheetContent(
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 6.dp),
+                        modifier = Modifier.padding(bottom = 6.dp).chatHorizontalScrollRegion(),
                     ) {
                         item(key = "all") {
                             EtaChoiceChip(

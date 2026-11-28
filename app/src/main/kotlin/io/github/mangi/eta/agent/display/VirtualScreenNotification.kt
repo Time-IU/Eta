@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
@@ -20,7 +21,7 @@ internal object VirtualScreenNotification {
         if (android.os.Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) return
         runCatching {
-            val manager = context.getSystemService(NotificationManager::class.java)
+            val manager = QueuedNotifications(context)
             manager.createNotificationChannel(NotificationChannel(
                 CHANNEL, context.getString(R.string.virtual_screen_notification_channel), NotificationManager.IMPORTANCE_LOW,
             ))
@@ -39,7 +40,7 @@ internal object VirtualScreenNotification {
     }
 
     fun cancel(context: Context, sessionId: String) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(sessionId, ID)
+        QueuedNotifications(context).cancel(sessionId, ID)
     }
 
     /** v2：旧 ID 一旦被系统建过就可能已被降级/关闭，重开渠道才能保证 heads-up。 */
@@ -66,7 +67,7 @@ internal object VirtualScreenNotification {
             return
         }
         runCatching {
-            val manager = context.getSystemService(NotificationManager::class.java)
+            val manager = QueuedNotifications(context)
             manager.createNotificationChannel(NotificationChannel(
                 RETURN_CHANNEL,
                 "回到灵屏",

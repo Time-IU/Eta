@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.TextStoreMaintenance
@@ -611,7 +612,7 @@ internal object DiagnosticsPatrol {
 
     private fun notify(context: Context, report: Report) {
         runCatching {
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val manager = QueuedNotifications(context)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, "极致自动排查", NotificationManager.IMPORTANCE_DEFAULT).apply {

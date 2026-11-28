@@ -5,7 +5,7 @@ import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
 import android.graphics.Typeface
 import android.text.TextPaint
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -234,7 +234,7 @@ internal fun rememberInlineMathContentMap(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .mathHorizontalOverflowFade(inlineScroll)
-                                    .horizontalScroll(inlineScroll),
+                                    .chatHorizontalScroll(inlineScroll),
                             ) {
                                 Spacer(
                                     modifier = Modifier
@@ -294,7 +294,7 @@ internal fun MarkdownDisplayMathBlock(
             modifier = modifier
                 .fillMaxWidth()
                 .mathHorizontalOverflowFade(scrollState)
-                .horizontalScroll(scrollState)
+                .chatHorizontalScroll(scrollState)
                 .padding(vertical = 2.dp),
         ) {
             MarkdownMathFallbackText(
@@ -371,7 +371,7 @@ internal fun MarkdownDisplayMathBlock(
         modifier = modifier
             .fillMaxWidth()
             .mathHorizontalOverflowFade(scrollState)
-            .horizontalScroll(scrollState)
+            .chatHorizontalScroll(scrollState)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

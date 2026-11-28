@@ -30,7 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1230,7 +1230,7 @@ private fun PendingImageStrip(
     }
     LazyRow(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().chatHorizontalScrollRegion(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1360,7 +1360,7 @@ private fun FullStatusChipText(text: String, modifier: Modifier = Modifier) {
         overflow = TextOverflow.Clip,
         softWrap = false,
         modifier = modifier
-            .horizontalScroll(rememberScrollState())
+            .chatHorizontalScroll(rememberScrollState())
             .padding(horizontal = 2.dp, vertical = 2.dp),
     )
 }
@@ -1378,7 +1378,7 @@ private fun StatusChipText(text: String, onClick: (() -> Unit)? = null, ellipsis
         modifier = (if (ellipsis) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .then(if (ellipsis) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+            .then(if (ellipsis) Modifier else Modifier.chatHorizontalScroll(rememberScrollState()))
             .padding(horizontal = 2.dp, vertical = 2.dp),
     )
 }

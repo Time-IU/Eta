@@ -1,6 +1,6 @@
 package io.github.mangi.eta.ui.components
 
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -45,7 +45,7 @@ internal fun CompactMetricRow(label: String, value: String, onHelp: () -> Unit) 
         val fittedTextWidth = measurer.measure(label, style, softWrap = false, maxLines = 1).size.width +
             measurer.measure(value, style, softWrap = false, maxLines = 1).size.width
         val contentWidth = maxOf(maxWidth, with(density) { fittedTextWidth.toDp() } + 44.dp)
-        Row(Modifier.horizontalScroll(rememberScrollState()).width(contentWidth),
+        Row(Modifier.chatHorizontalScroll(rememberScrollState()).width(contentWidth),
             verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = style, color = ink.copy(alpha = 0.64f), maxLines = 1, softWrap = false)
             Box(Modifier.size(32.dp).clickable(role = Role.Button,

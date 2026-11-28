@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRuntimeClient
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -392,7 +393,7 @@ internal object AgentConfirmGuard {
     private fun notificationIdOf(token: String): Int = NOTIFICATION_ID + (token.hashCode() and 0x7FFF)
     private fun clearNotification(context: Context?, token: String = "") {
         val app = context?.applicationContext ?: return
-        runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(if (token.isBlank()) NOTIFICATION_ID else notificationIdOf(token)) }
+        runCatching { QueuedNotifications(app).cancel(if (token.isBlank()) NOTIFICATION_ID else notificationIdOf(token)) }
     }
     private fun takeNotifyBudget(): Boolean = synchronized(notifyWindow) {
         val now = System.currentTimeMillis()
@@ -430,7 +431,7 @@ internal object AgentConfirmGuard {
             AndroidAgentLogger.warn("Confirm notification skipped: POST_NOTIFICATIONS not granted")
             return
         }
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val manager = QueuedNotifications(context)
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL,

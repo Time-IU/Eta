@@ -25,7 +25,7 @@ internal object TerminalRuntime {
         return backgroundJobs ?: BackgroundTerminalJobs(
             supervisor = DetachedTaskSupervisor(AndroidAgentLogger, DetachedTaskSupervisor.defaultRecordsFile(app)),
             logger = AndroidAgentLogger,
-            acquireLease = { onStop -> AgentExecutionService.acquire(app, "terminal-background-commands", onStop = onStop) },
+            acquireLease = { onStop -> AgentExecutionService.acquire(app, "terminal-background-commands", keepCpuAwake = true, onStop = onStop) },
             releaseLease = { AgentExecutionService.release("terminal-background-commands") },
             onCompleted = { BackgroundCommandNotification.show(app, it) },
             completionNotificationsEnabled = { app.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() },

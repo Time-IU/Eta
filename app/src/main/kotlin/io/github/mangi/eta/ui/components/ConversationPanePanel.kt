@@ -38,7 +38,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -211,7 +211,7 @@ internal fun ConversationPanePanel(
                         ) {
                             item(key = "pane_category_controls") {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.chatHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         EtaChoiceChip("全部", selectedCategory == null, { selectedCategory = null })
                                         EtaChoiceChip("未分类", selectedCategory == "", { selectedCategory = "" })
                                         state.categories.forEach { (id, name) ->
@@ -222,7 +222,7 @@ internal fun ConversationPanePanel(
                                         textStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
                                         modifier = Modifier.fillMaxWidth().padding(8.dp),
                                         decorationBox = { inner -> if (categoryName.isEmpty()) Text("分类名称", style = MiuixTheme.textStyles.body2); inner() })
-                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.chatHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         UiCoreTextButton(text = "新建分类", onClick = { onCreateCategory(categoryName); categoryName = "" })
                                         UiCoreTextButton(text = "分类内新建", onClick = { onNewConversationInCategory(selectedCategory?.takeIf(String::isNotBlank)) })
                                         selectedCategory?.takeIf(String::isNotBlank)?.let { id ->

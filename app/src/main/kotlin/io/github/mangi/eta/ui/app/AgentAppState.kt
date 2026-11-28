@@ -3206,7 +3206,7 @@ internal class AgentAppState(
         }
         if (!RootAccess.isGranted) {
             val leaseId = "prepare:$runId"
-            val acquired = AgentExecutionService.acquire(appContext, leaseId) {
+            val acquired = AgentExecutionService.acquire(appContext, leaseId, keepCpuAwake = true) {
                 scope.launch(Dispatchers.Main.immediate) {
                     if (runId in runStore.observedRunIds) stopRun(runId)
                 }
@@ -3222,6 +3222,12 @@ internal class AgentAppState(
                 return false
             }
             preparationJob.invokeOnCompletion { AgentExecutionService.release(leaseId) }
+        }
+        // Root skips the optional foreground-service lease, not CPU protection during
+        // persistence and runtime handoff. Completion also covers cancellation before start.
+        io.github.mangi.eta.agent.runtime.TaskCpuWakeLock.setPreparationActive(appContext, runId, true)
+        preparationJob.invokeOnCompletion {
+            io.github.mangi.eta.agent.runtime.TaskCpuWakeLock.setPreparationActive(appContext, runId, false)
         }
         preparationJob.start()
         return true

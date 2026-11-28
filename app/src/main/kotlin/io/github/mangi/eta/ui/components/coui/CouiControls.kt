@@ -10,7 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScrollRegion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -502,7 +503,7 @@ internal fun <T : Any> CouiChipTabs(
                     .background(backgroundColor),
             )
             ChipTabRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().chatHorizontalScrollRegion(),
                 items = chipItems,
                 selectedKey = selectedKey,
                 onSelectedKeyChange = { key ->
@@ -519,7 +520,7 @@ internal fun <T : Any> CouiChipTabs(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .chatHorizontalScroll(rememberScrollState())
                 .selectableGroup()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

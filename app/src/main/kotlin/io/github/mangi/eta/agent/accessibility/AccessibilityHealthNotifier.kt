@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.EtaTrace
 
@@ -55,12 +56,12 @@ internal object AccessibilityHealthNotifier {
         pending = null
         val app = context.applicationContext
         runCatching {
-            app.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            QueuedNotifications(app).cancel(NOTIFICATION_ID)
         }
     }
 
     private fun show(app: Context, reason: String) {
-        val manager = app.getSystemService(NotificationManager::class.java) ?: return
+        val manager = QueuedNotifications(app)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "无障碍状态", NotificationManager.IMPORTANCE_DEFAULT),
         )
