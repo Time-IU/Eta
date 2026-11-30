@@ -116,7 +116,7 @@ private class BlockConverter(
         return if (content.text.isEmpty()) {
             null
         } else {
-            MarkdownParagraph(node.startOffset, content.text, content.inlineMath)
+            MarkdownParagraph(node.startOffset, content.text, content.inlineMath, content.sourceRuns)
         }
     }
 
@@ -133,7 +133,7 @@ private class BlockConverter(
 
     private fun heading(node: ASTNode, level: Int, contentType: IElementType): MarkdownBlock {
         val content = inline(node.child(contentType)?.children.orEmpty())
-        return MarkdownHeading(node.startOffset, level, content.text, content.inlineMath)
+        return MarkdownHeading(node.startOffset, level, content.text, content.inlineMath, content.sourceRuns)
     }
 
     /**
@@ -145,28 +145,43 @@ private class BlockConverter(
         val language = node.child(MarkdownTokenTypes.FENCE_LANG)
             ?.text()?.trim()?.takeIf(String::isNotEmpty)
         val body = StringBuilder()
+        val runs = mutableListOf<MarkdownSourceRun>()
+        fun append(child: ASTNode, text: String) {
+            runs += MarkdownSourceRun(child.startOffset, child.endOffset, body.length,
+                body.length + text.length, child.endOffset - child.startOffset == text.length)
+            body.append(text)
+        }
         var inBody = false
         for (child in node.children) {
             when (child.type) {
                 MarkdownTokenTypes.CODE_FENCE_END -> break
-                MarkdownTokenTypes.EOL -> if (inBody) body.append('\n') else inBody = true
-                MarkdownTokenTypes.CODE_FENCE_CONTENT -> if (inBody) body.append(child.text())
+                MarkdownTokenTypes.EOL -> if (inBody) append(child, "\n") else inBody = true
+                MarkdownTokenTypes.CODE_FENCE_CONTENT -> if (inBody) append(child, child.text())
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()), runs)
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {
+        val runs = mutableListOf<MarkdownSourceRun>()
         val body = buildString {
             node.children.forEach { child ->
-                when (child.type) {
-                    MarkdownTokenTypes.CODE_LINE -> append(child.text().removeIndent(4))
-                    MarkdownTokenTypes.EOL -> append('\n')
+                val raw = child.text()
+                val text = when (child.type) {
+                    MarkdownTokenTypes.CODE_LINE -> raw.removeIndent(4)
+                    MarkdownTokenTypes.EOL -> "\n"
+                    else -> return@forEach
+                }
+                if (text.isNotEmpty()) {
+                    val start = if (child.type == MarkdownTokenTypes.CODE_LINE) child.endOffset - text.length else child.startOffset
+                    runs += MarkdownSourceRun(start, child.endOffset, length, length + text.length,
+                        child.endOffset - start == text.length)
+                    append(text)
                 }
             }
         }.trimEnd('\n')
-        return MarkdownCode(node.startOffset, language = null, text = AnnotatedString(body))
+        return MarkdownCode(node.startOffset, language = null, text = AnnotatedString(body), sourceRuns = runs)
     }
 
     private fun alert(node: ASTNode): MarkdownBlock {
@@ -233,12 +248,15 @@ private class BlockConverter(
         .filter { it.type == GFMTokenTypes.CELL }
         .map { cell ->
             val content = inline(cell.children)
-            MarkdownTableCell(cell.startOffset, content.text, content.inlineMath)
+            MarkdownTableCell(cell.startOffset, content.text, content.inlineMath, content.sourceRuns)
         }
 
     private fun raw(node: ASTNode): MarkdownBlock? {
-        val text = node.text().trim()
-        return if (text.isEmpty()) null else MarkdownParagraph(node.startOffset, AnnotatedString(text))
+        val raw = node.text()
+        val text = raw.trim()
+        val start = node.startOffset + raw.indexOfFirst { !it.isWhitespace() }
+        return if (text.isEmpty()) null else MarkdownParagraph(node.startOffset, AnnotatedString(text),
+            sourceRuns = listOf(MarkdownSourceRun(start, start + text.length, 0, text.length)))
     }
 
     private fun inline(nodes: List<ASTNode>): MarkdownInlineContent = inlineContent(

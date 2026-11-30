@@ -257,8 +257,8 @@ fun ConversationSidePaneScaffold(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
                         val openAtStart = currentVisible || paneDragState.offset > 0.5f
-                        // A Markdown table/code scroller owns this pointer sequence. Never ask the
-                        // drawer to "help" at its edge; this removes the first-right-swipe trap.
+                        // A horizontal region on either side owns this pointer sequence, even
+                        // at its scroll boundary. The drawer must not take over.
                         if (horizontalScrollLock.active) return@awaitEachGesture
                         if (!ChatGesturePolicy.canStart(down.position.x, gestureStartWidth, openAtStart,
                                 selectionLock.active, workspaceVisible,
@@ -329,93 +329,92 @@ fun ConversationSidePaneScaffold(
         ) {
             // 两个槽位并排测量和放置，由同一位移推移；不在聊天内容下面叠放侧栏。
             // 侧栏保留组合，避免每次起手重新创建列表和搜索框。
-            Layout(
-                modifier = Modifier.fillMaxSize(),
-                content = {
-                    ConversationPanePanel(
-                        state = state,
-                        width = paneWidth,
-                        listState = panelListState,
-                        isRevealed = isRevealed,
-                        activeModelLabel = activeModelLabel,
-                        hasPermissionAttention = hasPermissionAttention,
-                        onSearchChange = onSearchChange,
-                        onNewConversation = onNewConversation,
-                        onNewConversationInCategory = onNewConversationInCategory,
-                        onConversationSelected = onConversationSelected,
-                        onConversationTogglePin = onConversationTogglePin,
-                        onConversationRename = onConversationRename,
-                        onMoveToCategory = onMoveToCategory,
-                        onDropConversationToCategory = onDropConversationToCategory,
-                        onConversationExport = onConversationExport,
-                        onConversationDelete = onConversationDelete,
-                        onConversationPin = onConversationPin,
-                        onBatchDelete = onBatchDelete,
-                        onOpenSettings = onOpenSettings,
-                        onOpenRootSettings = onOpenRootSettings,
-                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                        onOpenModelProviders = onOpenModelProviders,
-                        onOpenTools = onOpenTools,
-                        onOpenSkills = onOpenSkills,
-                        onOpenCharacters = onOpenCharacters,
-                        onOpenPermissions = onOpenPermissions,
-                        onOpenTasks = onOpenTasks,
-                        onCreateCategory = onCreateCategory,
-                        onRenameCategory = onRenameCategory,
-                        onMoveCategory = onMoveCategory,
-                        onDeleteCategoryConfirmed = onDeleteCategoryConfirmed,
-                        modifier = Modifier
-                            .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
-                            .focusGroup()
-                            .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                            .drawWithContent {
-                                drawContent()
-                                val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
-                                drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
-                            }
-                            .background(MiuixTheme.colorScheme.background),
-                    ) {
-                        Box(
+            CompositionLocalProvider(LocalChatHorizontalScrollLock provides horizontalScrollLock) {
+                Layout(
+                    modifier = Modifier.fillMaxSize(),
+                    content = {
+                        ConversationPanePanel(
+                            state = state,
+                            width = paneWidth,
+                            listState = panelListState,
+                            isRevealed = isRevealed,
+                            activeModelLabel = activeModelLabel,
+                            hasPermissionAttention = hasPermissionAttention,
+                            onSearchChange = onSearchChange,
+                            onNewConversation = onNewConversation,
+                            onNewConversationInCategory = onNewConversationInCategory,
+                            onConversationSelected = onConversationSelected,
+                            onConversationTogglePin = onConversationTogglePin,
+                            onConversationRename = onConversationRename,
+                            onMoveToCategory = onMoveToCategory,
+                            onDropConversationToCategory = onDropConversationToCategory,
+                            onConversationExport = onConversationExport,
+                            onConversationDelete = onConversationDelete,
+                            onConversationPin = onConversationPin,
+                            onBatchDelete = onBatchDelete,
+                            onOpenSettings = onOpenSettings,
+                            onOpenRootSettings = onOpenRootSettings,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            onOpenModelProviders = onOpenModelProviders,
+                            onOpenTools = onOpenTools,
+                            onOpenSkills = onOpenSkills,
+                            onOpenCharacters = onOpenCharacters,
+                            onOpenPermissions = onOpenPermissions,
+                            onOpenTasks = onOpenTasks,
+                            onCreateCategory = onCreateCategory,
+                            onRenameCategory = onRenameCategory,
+                            onMoveCategory = onMoveCategory,
+                            onDeleteCategoryConfirmed = onDeleteCategoryConfirmed,
                             modifier = Modifier
-                                .focusProperties {
-                                    onEnter = { if (isRevealed) cancelFocusChange() }
-                                }
+                                .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
                                 .focusGroup()
-                                .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+                                .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize()
+                                .drawWithContent {
+                                    drawContent()
+                                    val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
+                                    drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
+                                }
+                                .background(MiuixTheme.colorScheme.background),
                         ) {
-                            CompositionLocalProvider(
-                                LocalChatSelectionLock provides selectionLock,
-                                LocalChatHorizontalScrollLock provides horizontalScrollLock,
-                            ) { content() }
-                        }
-                        if (isRevealed) {
                             Box(
-                                modifier = Modifier.fillMaxSize().clickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    onClickLabel = stringResource(R.string.action_close),
-                                    onClick = closePane,
-                                ),
-                            )
+                                modifier = Modifier
+                                    .focusProperties {
+                                        onEnter = { if (isRevealed) cancelFocusChange() }
+                                    }
+                                    .focusGroup()
+                                    .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+                            ) {
+                                CompositionLocalProvider(LocalChatSelectionLock provides selectionLock) { content() }
+                            }
+                            if (isRevealed) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        onClickLabel = stringResource(R.string.action_close),
+                                        onClick = closePane,
+                                    ),
+                                )
+                            }
                         }
+                    },
+                ) { measurables, constraints ->
+                    val panel = measurables[0].measure(
+                        Constraints.fixed(paneWidthPx.roundToInt(), constraints.maxHeight),
+                    )
+                    val page = measurables[1].measure(
+                        Constraints.fixed(constraints.maxWidth, constraints.maxHeight),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
+                        val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                        val offset = motion.foregroundOffset.roundToInt()
+                        panel.placeWithLayer(offset - panel.width, 0)
+                        page.placeWithLayer(offset, 0)
                     }
-                },
-            ) { measurables, constraints ->
-                val panel = measurables[0].measure(
-                    Constraints.fixed(paneWidthPx.roundToInt(), constraints.maxHeight),
-                )
-                val page = measurables[1].measure(
-                    Constraints.fixed(constraints.maxWidth, constraints.maxHeight),
-                )
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
-                    val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                    val offset = motion.foregroundOffset.roundToInt()
-                    panel.placeWithLayer(offset - panel.width, 0)
-                    page.placeWithLayer(offset, 0)
                 }
             }
 

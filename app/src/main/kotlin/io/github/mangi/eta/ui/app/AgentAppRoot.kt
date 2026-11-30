@@ -256,8 +256,8 @@ fun AgentAppRoot(
     val conversationSearch = androidx.compose.runtime.key(agentState.conversationPaneState.selectedConversationId) {
         io.github.mangi.eta.ui.components.rememberChatSearch(agentState.homeState.messages)
     }
-    LaunchedEffect(conversationNavigatorOpen) {
-        if (conversationNavigatorOpen) conversationSearch.openSearch() else conversationSearch.close()
+    LaunchedEffect(conversationNavigatorOpen, conversationSearch) {
+        if (conversationNavigatorOpen) conversationSearch.openSearch() else conversationSearch.suspendForJump()
     }
     LaunchedEffect(backStack.lastOrNull()) {
         if (backStack.lastOrNull() !is AppRoute.Home) conversationNavigatorOpen = false
@@ -733,7 +733,7 @@ fun AgentAppRoot(
                         loadedMessageCount = agentState.homeState.messages.size,
                         messagesKey = agentState.homeState.messages,
                         latestMessageId = agentState.homeState.messages.lastOrNull()?.id,
-                        onDismiss = { conversationNavigatorOpen = false },
+                        onDismiss = { conversationSearch.close(); conversationNavigatorOpen = false },
                         onReference = { messageId ->
                             val attached = io.github.mangi.eta.ui.model.attachConversationReference(
                                 agentState.homeState.messages, messageId, agentState.homeState.messageStartIndex,
@@ -741,9 +741,10 @@ fun AgentAppRoot(
                             )
                             if (attached) conversationNavigatorOpen = false
                         },
-                        onJump = { messageId ->
+                        onJump = { messageId, match ->
+                            if (match != null) conversationSearch.suspendForJump() else conversationSearch.close()
                             conversationNavigatorOpen = false
-                            agentState.jumpToMessage(messageId)
+                            agentState.jumpToMessage(messageId, match)
                         },
                         entriesFor = { query -> agentState.conversationNavEntries(query) },
                     )
@@ -1434,28 +1435,44 @@ fun AgentAppRoot(
     }
 
     conversationBatchDeleteTarget?.let { conversations ->
-        WindowDialog(
-            show = true,
-            cornerRadius = DialogDefaults.CornerRadius,
-            title = stringResource(R.string.conversation_delete_title),
-            summary = pluralStringResource(
-                R.plurals.conversation_batch_delete_message,
-                conversations.size,
-                conversations.size,
-            ),
-            onDismissRequest = { conversationBatchDeleteTarget = null },
-        ) {
-            MiuixDialogActions(
-                confirmText = stringResource(R.string.action_delete),
+        val title = stringResource(R.string.conversation_delete_title)
+        val message = pluralStringResource(
+            R.plurals.conversation_batch_delete_message,
+            conversations.size,
+            conversations.size,
+        )
+        val confirmText = stringResource(R.string.action_delete)
+        val dismiss = { conversationBatchDeleteTarget = null }
+        val confirm = {
+            conversations.forEach { conversation ->
+                agentState.deleteConversation(conversation.id)
+            }
+            conversationBatchDeleteTarget = null
+        }
+        when (LocalUiStyle.current) {
+            AppearanceUiStyle.COUI -> CouiConfirmDialog(
+                visible = true,
+                title = title,
+                message = message,
+                confirmText = confirmText,
                 destructive = true,
-                onCancel = { conversationBatchDeleteTarget = null },
-                onConfirm = {
-                    conversations.forEach { conversation ->
-                        agentState.deleteConversation(conversation.id)
-                    }
-                    conversationBatchDeleteTarget = null
-                },
+                onDismissRequest = dismiss,
+                onConfirm = confirm,
             )
+            AppearanceUiStyle.MIUIX -> WindowDialog(
+                show = true,
+                cornerRadius = DialogDefaults.CornerRadius,
+                title = title,
+                summary = message,
+                onDismissRequest = dismiss,
+            ) {
+                MiuixDialogActions(
+                    confirmText = confirmText,
+                    destructive = true,
+                    onCancel = dismiss,
+                    onConfirm = confirm,
+                )
+            }
         }
     }
 

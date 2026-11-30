@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.model.ConversationNavEntry
 import io.github.mangi.eta.ui.model.ConversationNavRole
+import io.github.mangi.eta.ui.model.SearchJumpMatch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -65,7 +66,7 @@ internal fun ConversationNavigatorSheet(
     historyPaused: Boolean,
     loadedMessageCount: Int,
     onDismiss: () -> Unit,
-    onJump: (String) -> Unit,
+    onJump: (String, SearchJumpMatch?) -> Unit,
     onReference: (String) -> Unit = {},
     entriesFor: (String) -> List<ConversationNavEntry>,
 ) {
@@ -108,7 +109,7 @@ internal fun ConversationNavigatorSheet(
                 preview = search.preview,
                 onOpen = search::openSearch, onQueryChange = search::changeQuery,
                 onPrevious = { search.move(-1) }, onNext = { search.move(1) },
-                onLocate = { search.hit?.let { onJump(it.messageId) } }, onClose = onDismiss,
+                onLocate = { search.hit?.let { onJump(it.messageId, it.toJumpMatch(query)) } }, onClose = onDismiss,
             )
             LazyColumn(
                 state = listState,
@@ -135,8 +136,11 @@ internal fun ConversationNavigatorSheet(
                     ConversationNavRow(
                         entry = entry,
                         onClick = {
-                            if (query.isNotBlank()) rows.getOrNull(index)?.let { search.selectHit(it.originalHitIndex) }
-                            onJump(entry.messageId)
+                            val row = rows.getOrNull(index).takeIf { query.isNotBlank() }
+                            if (query.isBlank() || row != null) {
+                                if (row != null) search.selectHit(row.originalHitIndex, locateInList = false)
+                                onJump(entry.messageId, row?.hit?.toJumpMatch(query))
+                            }
                         },
                         onReference = { onReference(entry.messageId) },
                     )
@@ -144,7 +148,7 @@ internal fun ConversationNavigatorSheet(
             }
             if (latestMessageId != null) TextButton(
                 text = stringResource(R.string.conversation_navigator_jump_latest),
-                onClick = { onJump(latestMessageId) },
+                onClick = { onJump(latestMessageId, null) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             )
         }

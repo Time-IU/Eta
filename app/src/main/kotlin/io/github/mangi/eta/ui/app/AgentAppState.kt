@@ -99,6 +99,7 @@ import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.model.contentMatches
+import io.github.mangi.eta.ui.model.SearchJumpMatch
 import io.github.mangi.eta.ui.model.SearchJumpUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.ResumableRunUiState
@@ -1636,11 +1637,11 @@ internal class AgentAppState(
         Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show()
     }
 
-    /** 会话导航：跳到当前会话里的指定消息，走的是搜索命中同一条滚动+高亮通道。 */
-    fun jumpToMessage(messageId: String) {
+    /** 会话导航：跳到当前会话里的指定消息，仅带实际命中范围时进行正文高亮。 */
+    fun jumpToMessage(messageId: String, match: SearchJumpMatch? = null) {
         if (homeState.messages.none { message -> message.id == messageId }) return
         searchJumpToken += 1
-        homeState = homeState.copy(searchJump = SearchJumpUiState(messageId, searchJumpToken))
+        homeState = homeState.copy(searchJump = SearchJumpUiState(messageId, searchJumpToken, match))
     }
 
     /** 会话导航面板的条目：空查询给目录，有关键词给命中列表；notice 文案在这里注入。 */
@@ -1704,11 +1705,13 @@ internal class AgentAppState(
                     return@launch
                 }
                 if (conversationSelectionVersion != selectionVersion) return@launch
-                homeState.firstMatchMessageId(conversationPaneState.searchQuery.trim()) { code -> noticeText(code) }
-                    ?.let { target ->
-                        searchJumpToken += 1
-                        updateCurrentConversation(homeState.copy(searchJump = SearchJumpUiState(target, searchJumpToken)), updateTimestamp = false)
-                    }
+                val query = conversationPaneState.searchQuery.trim()
+                homeState.firstMatchMessageId(query) { code -> noticeText(code) }?.let { target ->
+                    val body = homeState.messages.firstOrNull { it.id == target }?.visibleConversationBody()
+                    val start = body?.indexOf(query, ignoreCase = true) ?: -1
+                    val match = if (start >= 0) SearchJumpMatch(query, start, start + query.length) else null
+                    jumpToMessage(target, match)
+                }
                 refreshConversationModel()
                 if (homeState.roleplayMessages.pendingRewrites.isNotEmpty()) refreshRuntimeResults()
                 if (homeState.modelId != null && providers.enabledModel(homeState.modelId) == null) {

@@ -63,12 +63,31 @@ class ChatHorizontalRegionContract(unittest.TestCase):
         native = (UI / 'components/coui/CouiControls.kt').read_text()
         self.assertRegex(native, r'ChipTabRow\(\s*modifier = Modifier.fillMaxWidth\(\).chatHorizontalScrollRegion\(\)')
 
+    def test_open_drawer_category_controls_share_the_horizontal_lock(self):
+        scaffold = (UI / 'components/ConversationSidePaneScaffold.kt').read_text()
+        self.assertRegex(scaffold, r'CompositionLocalProvider\(LocalChatHorizontalScrollLock provides '
+                         r'horizontalScrollLock\) \{\s*Layout\(\s*modifier = Modifier\.fillMaxSize\(\),'
+                         r'\s*content = \{\s*ConversationPanePanel\(')
+        self.assertEqual(1, scaffold.count('LocalChatHorizontalScrollLock provides horizontalScrollLock'))
+        self.assertRegex(scaffold, r'CompositionLocalProvider\(LocalChatSelectionLock provides selectionLock\)'
+                         r' \{ content\(\) \}')
+
+        panel = (UI / 'components/ConversationPanePanel.kt').read_text()
+        category_controls = panel.split('item(key = "pane_category_controls")', 1)[1].split('if (!isSearching)', 1)[0]
+        self.assertEqual(2, category_controls.count('Row(Modifier.chatHorizontalScroll(rememberScrollState())'))
+        self.assertRegex(category_controls, r'BasicTextField\(value = categoryName,[^\n]*\n'
+                         r'[^\n]*\n\s*modifier = Modifier\.fillMaxWidth\(\)\.padding\(8\.dp\)'
+                         r'\.chatHorizontalScrollRegion\(\)')
+
     def test_parent_still_makes_one_down_time_decision(self):
         text = (UI / 'components/ConversationSidePaneScaffold.kt').read_text()
         start = text.index('val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)')
         decision = text.index('if (horizontalScrollLock.active) return@awaitEachGesture', start)
         claim = text.index('val slop = awaitHorizontalIntentOrCancellation', decision)
         self.assertLess(start, decision)
+        self.assertIn('val openAtStart = currentVisible || paneDragState.offset > 0.5f', text[start:decision])
+        self.assertRegex(text[decision:claim], r'^if \(horizontalScrollLock\.active\) return@awaitEachGesture\s+'
+                         r'if \(!ChatGesturePolicy\.canStart\(down\.position\.x, gestureStartWidth, openAtStart,')
         self.assertLess(decision, claim)
         self.assertIn('selectionLock.active', text[decision:claim])
 

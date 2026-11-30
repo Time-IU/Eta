@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.components
 
+import io.github.mangi.eta.ui.model.SearchJumpMatch
+
 /** Offsets are UTF-16 offsets in the original body, never in rendered/visible list items. */
 internal data class ChatSearchDocument @JvmOverloads constructor(
     val messageId: String, val body: String,
@@ -8,6 +10,7 @@ internal data class ChatSearchDocument @JvmOverloads constructor(
 internal data class ChatSearchAnchor(val messageId: String, val start: Int)
 internal data class ChatSearchHit(val messageId: String, val start: Int, val end: Int) {
     val anchor: ChatSearchAnchor get() = ChatSearchAnchor(messageId, start)
+    fun toJumpMatch(query: String) = SearchJumpMatch(query, start, end)
 }
 
 /** Literal, case-insensitive search, including overlapping occurrences. No regex or locale folding. */

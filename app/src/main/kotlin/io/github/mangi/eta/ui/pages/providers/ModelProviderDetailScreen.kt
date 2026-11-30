@@ -600,7 +600,8 @@ private fun ProviderConfigTab(
         }
     }
 
-    if (showDeleteDialog) {
+    // Keep confirmations mounted outside the scrolling form so their visibility can transition.
+    if (!isNew && !provider.isBuiltIn) {
         val deleteConfirmText = if (isWorking) context.getString(R.string.page_deleting_6f941d) else context.getString(R.string.page_delete_3755f5)
         val onConfirmDelete: () -> Unit = {
             scope.launch {
@@ -626,7 +627,7 @@ private fun ProviderConfigTab(
         when (uiStyle) {
             AppearanceUiStyle.COUI -> {
                 CouiConfirmDialog(
-                    visible = true,
+                    visible = showDeleteDialog,
                     title = stringResource(R.string.ui_remove_provider_9f848f),
                     message = stringResource(R.string.provider_delete_summary, provider.name),
                     confirmText = deleteConfirmText,
@@ -639,7 +640,7 @@ private fun ProviderConfigTab(
             }
             AppearanceUiStyle.MIUIX -> {
                 OverlayDialog(
-                    show = true,
+                    show = showDeleteDialog,
                     title = stringResource(R.string.ui_remove_provider_9f848f),
                     summary = stringResource(R.string.provider_delete_summary, provider.name),
                     onDismissRequest = { if (!isWorking) showDeleteDialog = false },
@@ -657,7 +658,7 @@ private fun ProviderConfigTab(
         }
     }
 
-    if (showResetDialog) {
+    if (!isNew && provider.isBuiltIn) {
         val resetConfirmText = if (isWorking) context.getString(R.string.page_resetting_616090) else context.getString(R.string.page_reset_3d8134)
         val onConfirmReset: () -> Unit = {
             scope.launch {
@@ -683,7 +684,7 @@ private fun ProviderConfigTab(
         when (uiStyle) {
             AppearanceUiStyle.COUI -> {
                 CouiConfirmDialog(
-                    visible = true,
+                    visible = showResetDialog,
                     title = stringResource(R.string.ui_reset_built_in_configuration_35b6ec),
                     message = stringResource(R.string.provider_reset_summary, provider.name),
                     confirmText = resetConfirmText,
@@ -696,7 +697,7 @@ private fun ProviderConfigTab(
             }
             AppearanceUiStyle.MIUIX -> {
                 OverlayDialog(
-                    show = true,
+                    show = showResetDialog,
                     title = stringResource(R.string.ui_reset_built_in_configuration_35b6ec),
                     summary = stringResource(R.string.provider_reset_summary, provider.name),
                     onDismissRequest = { if (!isWorking) showResetDialog = false },

@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.markdown
 
+import io.github.mangi.eta.ui.components.ChatBodySearchHit
+import io.github.mangi.eta.ui.components.rememberChatSearchTextBinding
+import io.github.mangi.eta.ui.components.withChatSearchHighlight
 import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.foundation.clickable
@@ -99,9 +102,10 @@ internal fun MarkdownContent(
     highlight: IntRange? = null,
     onTaskToggle: ((Int) -> Unit)? = null,
     codeWrap: Boolean = false,
+    searchHit: ChatBodySearchHit? = null,
 ) {
-    val scope = remember(style, reveal, highlight, onTaskToggle, codeWrap) {
-        MarkdownRenderScope(style, reveal, highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap)
+    val scope = remember(style, reveal, highlight, onTaskToggle, codeWrap, searchHit) {
+        MarkdownRenderScope(style, reveal, highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap, searchHit = searchHit)
     }
     MarkdownBlockColumn(blocks = document.blocks, scope = scope, compact = false, modifier = modifier)
 }
@@ -173,9 +177,10 @@ private class MarkdownRenderScope(
     val highlight: IntRange? = null,
     val onTaskToggle: ((Int) -> Unit)? = null,
     val codeWrap: Boolean = false,
+    val searchHit: ChatBodySearchHit? = null,
 ) {
     fun quoted() = MarkdownRenderScope(style.quoted(), reveal, inQuote = true,
-        highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap)
+        highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap, searchHit = searchHit)
 }
 
 /** 嵌套列表的层级只影响 marker 字形，用 CompositionLocal 传递，块组件不必逐层转发。 */
@@ -252,13 +257,19 @@ private fun MarkdownText(
     maxInlineMathWidth: Dp? = null,
 ) {
     val sentence = rememberMessageSentenceBinding()
-    val renderText = if (scope.highlight == null || block.text.isEmpty()) block.text else {
+    val speechText = if (scope.highlight == null || block.text.isEmpty()) block.text else {
         val start = (scope.highlight.first - block.offset).coerceIn(0, block.text.length)
         val end = (scope.highlight.last + 1 - block.offset).coerceIn(start, block.text.length)
         if (start >= end) block.text else AnnotatedString.Builder(block.text).apply {
             addStyle(SpanStyle(background = MiuixTheme.colorScheme.primary.copy(alpha = 0.18f)), start, end)
         }.toAnnotatedString()
     }
+    val searchHit = scope.searchHit
+    val searchRanges = if (searchHit == null) emptyList() else remember(block, searchHit.sourceRange) {
+        block.sourceRuns.projectSearchRange(searchHit.sourceRange, block.text.length)
+    }
+    val renderText = remember(speechText, searchRanges) { speechText.withChatSearchHighlight(searchRanges) }
+    val searchBinding = rememberChatSearchTextBinding(searchHit?.reveal, searchRanges.firstOrNull()?.first)
     val inlineContent = if (block.inlineMath.isEmpty()) {
         emptyMap()
     } else {
@@ -278,8 +289,8 @@ private fun MarkdownText(
             style = style,
             softWrap = softWrap,
             inlineContent = inlineContent,
-            modifier = modifier.then(sentence.modifier),
-            onTextLayout = sentence.onTextLayout,
+            modifier = modifier.then(sentence.modifier).then(searchBinding.modifier),
+            onTextLayout = { sentence.onTextLayout(it); searchBinding.onTextLayout(it) },
         )
         return
     }
@@ -298,9 +309,10 @@ private fun MarkdownText(
         style = animatedStyle,
         softWrap = softWrap,
         inlineContent = inlineContent,
-        modifier = modifier.then(sentence.modifier).smoothTextReveal(revealState),
+        modifier = modifier.then(sentence.modifier).then(searchBinding.modifier).smoothTextReveal(revealState),
         onTextLayout = { layout ->
             sentence.onTextLayout(layout)
+            searchBinding.onTextLayout(layout)
             revealState.onTextLayout(block.text.text, layout, atomicSpans)
         },
     )

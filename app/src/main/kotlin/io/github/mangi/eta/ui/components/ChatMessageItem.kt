@@ -445,10 +445,14 @@ private fun UserMessageBubble(
                             // Column preserves normal body flow; SelectionContainer's Box never overlays rows.
                             Column {
                                 val sentence = rememberMessageSentenceBinding()
+                                val hit = rememberChatBodySearchHit(message.id, visiblePrompt.request)
+                                val binding = rememberChatSearchTextBinding(hit?.reveal, hit?.sourceRange?.first)
                                 Text(
-                                    text = visiblePrompt.request,
-                                    modifier = sentence.modifier,
-                                    onTextLayout = sentence.onTextLayout,
+                                    text = remember(visiblePrompt.request, hit) {
+                                        AnnotatedString(visiblePrompt.request).withChatSearchHighlight(listOfNotNull(hit?.sourceRange))
+                                    },
+                                    modifier = sentence.modifier.then(binding.modifier),
+                                    onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
                                     style = MiuixTheme.textStyles.body1.copy(lineHeight = 23.sp, lineHeightStyle = EditorialLineHeightStyle),
                                     color = MiuixTheme.colorScheme.onSurface,
                                 )
@@ -834,6 +838,7 @@ private fun AgentMessageBlock(
     // 只有正在朗读的这条消息才进入高亮分支，其余消息不产生额外重组。
     val speechProgress = LocalSpeechPlaybackProgress.current.value
     val speechHighlight = speechProgress.highlight.takeIf { speechProgress.messageId == message.id }
+    val searchHit = rememberChatBodySearchHit(message.id, message.content)
     var copied by remember(message.id) { mutableStateOf(false) }
     var showSelectionCopy by remember(message.id) { mutableStateOf(false) }
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
@@ -901,6 +906,7 @@ private fun AgentMessageBlock(
                     isStreaming = message.isStreaming,
                     tone = MarkdownTone.Answer,
                     onRevealCompleteChange = { streamingRevealComplete = it },
+                    searchHit = searchHit,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -911,6 +917,7 @@ private fun AgentMessageBlock(
                         tone = MarkdownTone.Answer,
                         parsed = completedDocument,
                         highlight = speechHighlight,
+                        searchHit = searchHit,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -918,10 +925,13 @@ private fun AgentMessageBlock(
             message.content.isNotBlank() -> {
                 CustomMessageSelection(selectionMode, onCopiedSelection) {
                     val sentence = rememberMessageSentenceBinding()
+                    val binding = rememberChatSearchTextBinding(searchHit?.reveal, searchHit?.sourceRange?.first)
                     Text(
-                        text = message.content,
-                        modifier = sentence.modifier,
-                        onTextLayout = sentence.onTextLayout,
+                        text = remember(message.content, searchHit) {
+                            AnnotatedString(message.content).withChatSearchHighlight(listOfNotNull(searchHit?.sourceRange))
+                        },
+                        modifier = sentence.modifier.then(binding.modifier),
+                        onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
@@ -1197,9 +1207,13 @@ internal fun ThinkingRow(
     val completedDocument = streamingState?.snapshot?.completedDocumentFor(message.content)
     // 展开态必须在组合期同步推导：若经 LaunchedEffect 晚一帧收起，思考结束的那一帧尾部窗口
     // 已解除而正文仍展开，会以全文高度闪现一帧，再从该高度执行收起动画。
-    val expanded = manualExpanded ?: message.isStreaming
+    val searchHit = rememberChatBodySearchHit(message.id, message.content)
+    val jumpToken = searchHit?.reveal?.jump?.token
+    var dismissedJump by rememberSaveable(message.id) { mutableStateOf<Long?>(null) }
+    val revealTarget = jumpToken != null && jumpToken != dismissedJump
+    val expanded = revealTarget || (manualExpanded ?: message.isStreaming)
     // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
-    val tailWindow = manualExpanded == null
+    val tailWindow = manualExpanded == null && !revealTarget
 
     val pulseAlpha = rememberActivePulse(
         active = message.isStreaming,
@@ -1233,6 +1247,7 @@ internal fun ThinkingRow(
                     // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
                     val expanding = (tailWindow && expanded) || !expanded
                     if (expanding) onExpandItem()
+                    dismissedJump = jumpToken
                     manualExpanded = expanding
                 }
                 .then(
@@ -1313,7 +1328,7 @@ internal fun ThinkingRow(
                         top = if (compact) 3.dp else 8.dp,
                         bottom = if (compact) 10.dp else 12.dp,
                     )
-                if (streamingState != null && (message.isStreaming || completedDocument == null)) {
+                if (streamingState != null && (message.isStreaming || (completedDocument == null && searchHit == null))) {
                     ThinkingTailWindow(
                         enabled = tailWindow,
                         modifier = contentModifier,
@@ -1323,6 +1338,7 @@ internal fun ThinkingRow(
                             content = message.content,
                             isStreaming = message.isStreaming,
                             tone = MarkdownTone.Thinking,
+                            searchHit = searchHit,
                         )
                     }
                 } else {
@@ -1330,6 +1346,7 @@ internal fun ThinkingRow(
                         content = message.content,
                         tone = MarkdownTone.Thinking,
                         parsed = completedDocument,
+                        searchHit = searchHit,
                         modifier = contentModifier,
                     )
                 }

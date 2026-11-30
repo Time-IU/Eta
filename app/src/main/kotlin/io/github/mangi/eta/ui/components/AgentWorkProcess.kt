@@ -108,7 +108,10 @@ internal fun AgentWorkProcess(
     // 以“是否仍是本轮末尾的工作过程”判定收起，而不是 running：思考结束到工具开始之间
     // running 会短暂为 false，按它收起会造成反复开合。展开态在组合期同步推导，与正文
     // 条目插入落在同一帧，不经 LaunchedEffect 晚一帧收起。语音浮层空间有限，自动模式不展开。
-    val bodyVisible = manualExpanded ?: (active && !assistantOverlay)
+    val jumpToken = LocalChatSearchJump.current?.jump?.token
+    var dismissedJump by rememberSaveable(id) { mutableStateOf<Long?>(null) }
+    val revealTarget = jumpToken != null && jumpToken != dismissedJump
+    val bodyVisible = revealTarget || (manualExpanded ?: (active && !assistantOverlay))
 
     Column(
         modifier = modifier
@@ -122,6 +125,7 @@ internal fun AgentWorkProcess(
             onClick = {
                 val nextExpanded = !bodyVisible
                 if (nextExpanded) onExpandItem()
+                dismissedJump = jumpToken
                 manualExpanded = nextExpanded
             },
         )

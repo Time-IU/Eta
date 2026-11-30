@@ -65,12 +65,13 @@ internal class ChatSearchState {
         selected = hits.getOrNull(selectedIndex)?.anchor
         locate()
     }
-    fun selectHit(index: Int) {
+    fun selectHit(index: Int, locateInList: Boolean = true) {
         selectedIndex = index.takeIf { it in hits.indices } ?: return
         selected = hits[selectedIndex].anchor
-        locate()
+        if (locateInList) locate()
     }
     fun locate() { navigationVersion++ }
+    fun suspendForJump() { open = false }
     fun close() {
         open = false
         query = ""

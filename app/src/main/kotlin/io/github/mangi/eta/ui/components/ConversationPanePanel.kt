@@ -153,7 +153,8 @@ internal fun ConversationPanePanel(
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    val hasCategories = state.categories.isNotEmpty()
+    var selectedCategory by remember(hasCategories) { mutableStateOf<String?>(null) }
     var categoryName by remember { mutableStateOf("") }
     var batchMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
@@ -211,16 +212,18 @@ internal fun ConversationPanePanel(
                         ) {
                             item(key = "pane_category_controls") {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(Modifier.chatHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        EtaChoiceChip("全部", selectedCategory == null, { selectedCategory = null })
-                                        EtaChoiceChip("未分类", selectedCategory == "", { selectedCategory = "" })
-                                        state.categories.forEach { (id, name) ->
-                                            EtaChoiceChip(name, selectedCategory == id, { selectedCategory = id; categoryName = name; categoryDeleteRequested = false })
+                                    if (hasCategories) {
+                                        Row(Modifier.chatHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            EtaChoiceChip("全部", selectedCategory == null, { selectedCategory = null })
+                                            EtaChoiceChip("未分类", selectedCategory == "", { selectedCategory = "" })
+                                            state.categories.forEach { (id, name) ->
+                                                EtaChoiceChip(name, selectedCategory == id, { selectedCategory = id; categoryName = name; categoryDeleteRequested = false })
+                                            }
                                         }
                                     }
                                     BasicTextField(value = categoryName, onValueChange = { categoryName = it },
                                         textStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
-                                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp).chatHorizontalScrollRegion(),
                                         decorationBox = { inner -> if (categoryName.isEmpty()) Text("分类名称", style = MiuixTheme.textStyles.body2); inner() })
                                     Row(Modifier.chatHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         UiCoreTextButton(text = "新建分类", onClick = { onCreateCategory(categoryName); categoryName = "" })

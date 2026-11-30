@@ -28,6 +28,7 @@ internal sealed interface MarkdownBlock {
 internal sealed interface MarkdownTextBlock : MarkdownBlock {
     val text: AnnotatedString
     val inlineMath: List<InlineMathSpec> get() = emptyList()
+    val sourceRuns: List<MarkdownSourceRun> get() = emptyList()
     val revealKey: RevealBlockKey get() = RevealBlockKey(offset)
 }
 
@@ -50,6 +51,7 @@ internal data class MarkdownParagraph(
     override val offset: Int,
     override val text: AnnotatedString,
     override val inlineMath: List<InlineMathSpec> = emptyList(),
+    override val sourceRuns: List<MarkdownSourceRun> = emptyList(),
 ) : MarkdownTextBlock
 
 internal data class MarkdownHeading(
@@ -57,12 +59,14 @@ internal data class MarkdownHeading(
     val level: Int,
     override val text: AnnotatedString,
     override val inlineMath: List<InlineMathSpec> = emptyList(),
+    override val sourceRuns: List<MarkdownSourceRun> = emptyList(),
 ) : MarkdownTextBlock
 
 internal data class MarkdownCode(
     override val offset: Int,
     val language: String?,
     override val text: AnnotatedString,
+    override val sourceRuns: List<MarkdownSourceRun> = emptyList(),
 ) : MarkdownTextBlock
 
 /**
@@ -124,6 +128,7 @@ internal data class MarkdownTableCell(
     override val offset: Int,
     override val text: AnnotatedString,
     override val inlineMath: List<InlineMathSpec> = emptyList(),
+    override val sourceRuns: List<MarkdownSourceRun> = emptyList(),
 ) : MarkdownTextBlock
 
 internal enum class MarkdownColumnAlign { Start, Center, End }

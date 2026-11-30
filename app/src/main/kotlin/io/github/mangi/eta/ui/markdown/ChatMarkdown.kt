@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.markdown
 
+import io.github.mangi.eta.ui.components.ChatBodySearchHit
 import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,6 +38,7 @@ internal fun StaticMarkdown(
     onTaskToggle: ((Int) -> Unit)? = null,
     /** 代码块折行自适应（预览页用），默认保持不折行。 */
     codeWrap: Boolean = false,
+    searchHit: ChatBodySearchHit? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
     val reusable = parsed?.takeIf { it.inlineStyle == style.inline }
@@ -58,6 +60,7 @@ internal fun StaticMarkdown(
             style = style,
             modifier = modifier,
             highlight = highlight,
+            searchHit = searchHit,
             onTaskToggle = onTaskToggle,
             codeWrap = codeWrap,
         )
@@ -110,6 +113,7 @@ internal fun StreamingMarkdown(
     isStreaming: Boolean,
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
+    searchHit: ChatBodySearchHit? = null,
     onRevealCompleteChange: (Boolean) -> Unit = {},
 ) {
     val style = rememberMarkdownStyle(tone)
@@ -166,6 +170,7 @@ internal fun StreamingMarkdown(
     MarkdownContent(
         document = parsed.document,
         style = style,
+        searchHit = searchHit?.takeIf { it.sourceRange.last < parsed.originalSource.length },
         reveal = reveal,
         modifier = modifier.onGloballyPositioned {
             // 恢复基线对应的文档真正排版后才开放增量动画，解析耗时不受帧数限制。

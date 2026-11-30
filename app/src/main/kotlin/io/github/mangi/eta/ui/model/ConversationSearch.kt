@@ -52,13 +52,24 @@ internal fun AgentChatMessageUi.searchableTexts(
     else -> emptyList()
 }
 
-/** 会话搜索命中定位：打开会话后滚动到命中消息并临时高亮；消费后由调用方置空。 */
+/** 定位命令消费后置空；独立的界面高亮可继续保留。 */
 @Immutable
 internal data class SearchJumpUiState(
     val messageId: String,
     /** 递增令牌：同一条消息被反复命中时也要能再次触发跳转。 */
     val token: Long,
+    val match: SearchJumpMatch? = null,
 )
+
+@Immutable
+internal data class SearchJumpMatch(val query: String, val start: Int, val end: Int) {
+    // A Navigator snapshot may be older than a streamed append or an edit. Never re-match a
+    // different occurrence or paint stale offsets in changed text.
+    fun rangeIn(body: String): IntRange? = (start until end).takeIf {
+        query.isNotBlank() && start >= 0 && end <= body.length && end - start == query.length &&
+            body.regionMatches(start, query, 0, query.length, ignoreCase = true)
+    }
+}
 
 /**
  * 第一条命中消息的 id。仅标题或预览命中、消息内容未命中时返回 null，

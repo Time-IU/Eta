@@ -965,23 +965,29 @@ internal fun AgentConversationMessages(
         }
     }
 
-    // 搜索命中跳转：先解除底部锚定（否则流式运行中的跟底会把视图拉回尾部），
-    // 再滚到命中条目并临时高亮；全程走同一次观察到的条目索引。
-    var highlightMessageId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(searchJump?.token) {
+    // First locate the containing LazyColumn item. Its actual text can only request its
+    // line once the item is composed and any history folds have opened.
+    var searchReveal by remember(conversationKey) { mutableStateOf<ChatSearchReveal?>(null) }
+    LaunchedEffect(conversationKey, searchJump?.token) {
         val jump = searchJump ?: return@LaunchedEffect
         val index = timelineEntries.indexOfFirst { entry -> entry.containsMessage(jump.messageId) }
-        if (index < 0) {
-            onSearchJumpConsumed()
-            return@LaunchedEffect
+        val reveal = if (index >= 0 && jump.match != null) ChatSearchReveal(jump) else null
+        searchReveal = reveal
+        if (index >= 0) {
+            onBottomAnchorChanged(false)
+            scrollState.scrollToItem(index + earlierMessagesItemCount)
+            onBottomAnchorChanged(false)
+            reveal?.itemLocated = true
         }
-        onBottomAnchorChanged(false)
-        scrollState.animateScrollToItem(index + earlierMessagesItemCount)
-        onBottomAnchorChanged(false)
-        highlightMessageId = jump.messageId
-        delay(SEARCH_HIGHLIGHT_DURATION_MS)
-        highlightMessageId = null
         onSearchJumpConsumed()
+    }
+    LaunchedEffect(searchReveal) {
+        val reveal = searchReveal ?: return@LaunchedEffect
+        delay(SEARCH_HIGHLIGHT_DURATION_MS)
+        if (searchReveal === reveal) searchReveal = null
+    }
+    LaunchedEffect(search.open, search.query) {
+        if (search.open) searchReveal = null
     }
 
     // 流式输出及渲染收尾期间发布最新的跟底距离。历史消息中的步骤/思考展开同样会改变
@@ -1131,51 +1137,52 @@ internal fun AgentConversationMessages(
                             // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
                             fadeOutSpec = null,
                         )
-                        Column(modifier = itemModifier.then(
-                            if (highlightMessageId != null && entry.containsMessage(highlightMessageId!!)) Modifier.searchHitHighlight() else Modifier,
-                        )) {
-                            if (search.open && entry.key == searchEntryKey) ChatSearchHitMarker()
-                            when (entry) {
-                                is AgentTimelineEntry.Message -> {
-                                    val message = entry.message
-                                    ChatMessageItem(
-                                        message = message,
-                                        assistantOverlay = assistantOverlay,
-                                        retainedStreamingState = (message as? AgentMessageUi)
-                                            ?.let { streamingMarkdownStates[it.id] },
-                                        onSuggestionClick = onSuggestionClick,
-                                        onRunTraceClick = onRunTraceClick,
-                                        onOpenBrowser = onOpenBrowser,
-                                        showBrowserShortcut = message is ToolActivityMessageUi &&
-                                            message.toolName == "browser_use" &&
-                                            message.id == currentBrowserMessageId,
-                                        showCopyAction = message !is AgentMessageUi ||
-                                            message.characterEditable || message.id in finalResultMessageIds,
-                                        showMessageActions = !assistantOverlay && (
-                                            message.id in finalResultMessageIds ||
-                                                (message is AgentMessageUi && message.characterEditable)
-                                            ),
-                                        messageActionsEnabled = messageActionsEnabled,
-                                        showBranchAction = !assistantOverlay && message.id in branchMessageIds,
-                                        onBranchMessage = onBranchMessage,
-                                        isEditing = message.id == editTargetMessageId,
-                                        onEditMessage = onEditMessage,
-                                        onDeleteMessage = onDeleteMessage,
-                                        onRegenerateMessage = onRegenerateMessage,
-                                        onSelectReplyCandidate = onSelectReplyCandidate,
-                                    )
-                                }
+                        val itemSearch = searchReveal?.takeIf { entry.containsMessage(it.jump.messageId) }
+                        Column(modifier = itemModifier) {
+                            CompositionLocalProvider(LocalChatSearchJump provides itemSearch) {
+                                if (search.open && entry.key == searchEntryKey) ChatSearchHitMarker()
+                                when (entry) {
+                                    is AgentTimelineEntry.Message -> {
+                                        val message = entry.message
+                                        ChatMessageItem(
+                                            message = message,
+                                            assistantOverlay = assistantOverlay,
+                                            retainedStreamingState = (message as? AgentMessageUi)
+                                                ?.let { streamingMarkdownStates[it.id] },
+                                            onSuggestionClick = onSuggestionClick,
+                                            onRunTraceClick = onRunTraceClick,
+                                            onOpenBrowser = onOpenBrowser,
+                                            showBrowserShortcut = message is ToolActivityMessageUi &&
+                                                message.toolName == "browser_use" &&
+                                                message.id == currentBrowserMessageId,
+                                            showCopyAction = message !is AgentMessageUi ||
+                                                message.characterEditable || message.id in finalResultMessageIds,
+                                            showMessageActions = !assistantOverlay && (
+                                                message.id in finalResultMessageIds ||
+                                                    (message is AgentMessageUi && message.characterEditable)
+                                                ),
+                                            messageActionsEnabled = messageActionsEnabled,
+                                            showBranchAction = !assistantOverlay && message.id in branchMessageIds,
+                                            onBranchMessage = onBranchMessage,
+                                            isEditing = message.id == editTargetMessageId,
+                                            onEditMessage = onEditMessage,
+                                            onDeleteMessage = onDeleteMessage,
+                                            onRegenerateMessage = onRegenerateMessage,
+                                            onSelectReplyCandidate = onSelectReplyCandidate,
+                                        )
+                                    }
 
-                                is AgentTimelineEntry.WorkProcess -> {
-                                    AgentWorkProcess(
-                                        id = entry.key,
-                                        active = entry.key == activeWorkProcessKey,
-                                        messages = entry.messages,
-                                        assistantOverlay = assistantOverlay,
-                                        onOpenBrowser = onOpenBrowser,
-                                        currentBrowserMessageId = currentBrowserMessageId,
-                                        retainedStreamingStates = streamingMarkdownStates,
-                                    )
+                                    is AgentTimelineEntry.WorkProcess -> {
+                                        AgentWorkProcess(
+                                            id = entry.key,
+                                            active = entry.key == activeWorkProcessKey,
+                                            messages = entry.messages,
+                                            assistantOverlay = assistantOverlay,
+                                            onOpenBrowser = onOpenBrowser,
+                                            currentBrowserMessageId = currentBrowserMessageId,
+                                            retainedStreamingStates = streamingMarkdownStates,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1394,13 +1401,6 @@ internal fun AgentTimelineEntry.containsMessage(messageId: String): Boolean = wh
     is AgentTimelineEntry.Message -> message.id == messageId
     is AgentTimelineEntry.WorkProcess -> messages.any { message -> message.id == messageId }
 }
-
-/** 搜索命中后的临时高亮底色。 */
-@Composable
-private fun Modifier.searchHitHighlight(): Modifier = background(
-    color = MiuixTheme.colorScheme.primary.copy(alpha = 0.15f),
-    shape = RoundedCornerShape(16.dp),
-)
 
 internal sealed interface AgentTimelineEntry {
     val key: String
@@ -1694,7 +1694,7 @@ private class TimelineEntriesCache {
     var entries: List<AgentTimelineEntry> = emptyList()
 }
 /** 搜索命中高亮保持时长。 */
-private const val SEARCH_HIGHLIGHT_DURATION_MS = 2400L
+private const val SEARCH_HIGHLIGHT_DURATION_MS = 30_000L
 
 internal fun resolveKeepBottomAnchored(
     current: Boolean,
