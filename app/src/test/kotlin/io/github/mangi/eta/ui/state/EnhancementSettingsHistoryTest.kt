@@ -9,11 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [36])
 class EnhancementSettingsHistoryTest {
     private val context: Context = RuntimeEnvironment.getApplication()
@@ -40,4 +40,22 @@ class EnhancementSettingsHistoryTest {
         assertEquals(PowerAssistantTarget.GEMINI, restored.powerTarget())
         assertTrue(source.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, false))
     }
+    @Test
+    fun vendorTakeoverSwitchesRemainRemoteAndSurviveDisconnectedUiHistory() {
+        val source = context.getSharedPreferences("vendor_remote_snapshot", Context.MODE_PRIVATE)
+        source.edit().clear()
+            .putBoolean(Prefs.Keys.AGENT_CUSTOM_MODEL, false)
+            .putBoolean(Prefs.Keys.AGENT_REQUIRE_PREFIX, true)
+            .commit()
+        val history = EnhancementSettingsHistory(context)
+        history.captureConnected(source)
+        val restored = EnhancementSettingsHistory(context)
+        assertFalse(restored.checked(Prefs.Keys.AGENT_CUSTOM_MODEL, true))
+        assertTrue(restored.checked(Prefs.Keys.AGENT_REQUIRE_PREFIX, false))
+        assertFalse(Prefs.Keys.AGENT_CUSTOM_MODEL in Prefs.Keys.LOCAL_AGENT_KEYS)
+        assertFalse(Prefs.Keys.AGENT_REQUIRE_PREFIX in Prefs.Keys.LOCAL_AGENT_KEYS)
+        restored.recordCommittedBoolean(Prefs.Keys.AGENT_CUSTOM_MODEL, true)
+        assertFalse(source.getBoolean(Prefs.Keys.AGENT_CUSTOM_MODEL, true))
+    }
+
 }

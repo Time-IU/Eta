@@ -26,12 +26,13 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
 
 @Composable
 internal fun AssistantOverlaySettingsScreen(
@@ -155,6 +156,7 @@ internal fun AssistantOverlaySettingsScreen(
         item(key = "assistant_overlay_settings_group") {
             SmallTitle(groupTitle)
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),

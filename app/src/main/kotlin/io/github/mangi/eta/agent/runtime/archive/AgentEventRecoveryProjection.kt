@@ -11,6 +11,7 @@ internal fun AgentEvent.replayProjection(): AgentEvent? = when (this) {
 
 /** GUI 所有权与 Subagent 中间进度只在当前进程有效；保留活动 run 的重连回放。 */
 internal fun AgentEvent.recoveryProjection(): AgentEvent? = when (this) {
+    is AgentEvent.SearchSuggestions,
     is AgentEvent.GuiControlChanged,
     is AgentEvent.SubagentProgress,
     -> null

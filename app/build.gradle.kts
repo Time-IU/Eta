@@ -29,6 +29,33 @@ require(buildMetadata == null || buildMetadata.matches(Regex("[0-9A-Za-z.-]+")))
 }
 val buildMetadataSuffix = buildMetadata?.let { "+$it" }.orEmpty()
 
+// About/details provenance only; never infer a clean source tree from the commit alone.
+val distributionHead = runCatching {
+    providers.exec {
+        workingDir(rootDir)
+        commandLine("git", "rev-parse", "--verify", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().takeIf { it.matches(Regex("[0-9a-f]{40}")) }
+}.getOrNull() ?: "unavailable"
+val distributionTreeState = runCatching {
+    val result = providers.exec {
+        workingDir(rootDir)
+        commandLine("git", "status", "--porcelain")
+        isIgnoreExitValue = true
+    }
+    if (result.result.get().exitValue != 0) "unavailable"
+    else if (result.standardOutput.asText.get().isBlank()) "clean" else "modified"
+}.getOrDefault("unavailable")
+
+
+// ── 测试版（可与正式版并存安装）─────────────────────────────────────────────
+// 同一 applicationId 在系统里只能存在一份，共存只能换安装身份；namespace 保持不变，
+// 所以源码包名、类名、Xposed 入口（META-INF/xposed/java_init.list）与 R 类都不受影响。
+// 用法：./gradlew :app:assembleRelease -Peta.beta=true
+// 版本号：测试线独立计号，今天首发 2026102501 / 3.4.0-beta.1。
+val isBetaBuild = providers.gradleProperty("eta.beta").orNull.toBoolean()
+val betaApplicationId = "io.github.mangi.eta.beta"
+
 android {
     namespace = "io.github.mangi.eta"
     compileSdk {
@@ -39,12 +66,17 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        applicationId = if (isBetaBuild) betaApplicationId else "io.github.mangi.eta"
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        versionCode = 2026112501
-        versionName = "4.0.0"
+        versionCode = 2026120101
+        versionName = "4.1.0"
+        manifestPlaceholders["applicationLabel"] = if (isBetaBuild) "Eta β" else "@string/app_name"
+        buildConfigField("boolean", "BETA_BUILD", isBetaBuild.toString())
+        buildConfigField("String", "SOURCE_REVISION", "\"$distributionHead\"")
+        buildConfigField("String", "SOURCE_TREE_STATE", "\"$distributionTreeState\"")
+        testInstrumentationRunner = "io.github.mangi.eta.validation.DeviceValidationRunner"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -59,6 +91,12 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                // 三种方案一起签：v1 给老工具/非 Android 校验器认，v2 是 Android 7+ 的主校验，
+                // v3 是 Android 9+ 的换钥与降级保护。只签 v3 时，部分 root 模块、MT 管理器、
+                // 第三方安装器会报「未签名」或校验失败。
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -153,6 +191,8 @@ androidComponents {
 
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
+    // Official Android AAR (Maven Central); includes the JNA Android AAR transitively.
+    implementation("com.alphacephei:vosk-android:0.3.75")
     implementation(libs.jsoup)
     implementation(libs.commons.compress)
     implementation(libs.xz)
@@ -166,7 +206,12 @@ dependencies {
         implementation(libs.androidx.compose.window.size)
         implementation(libs.androidx.core.ktx)
     }
+    implementation(libs.coui)
+    // Fixed Liquid Glass runtime, Apache-2.0; provenance in assets/licenses.
+    implementation("io.github.kyant0:backdrop-android:2.0.1")
+    implementation(libs.coui.icons)
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.icons)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
     implementation(libs.miuix.glass.icons)
@@ -205,4 +250,12 @@ dependencies {
     testImplementation(libs.json)
     testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
+}
+
+// Compose 编译器会额外生成「Compose 映射报告」任务：只产出报告，不影响 APK 内容，
+// 但在本机 PRoot 环境里偶发静默卡死（进程无声消失、日志停在那一行）。直接关掉。
+tasks.configureEach {
+    if (name.endsWith("ComposeMappingErrors") || name.endsWith("ComposeMapping")) {
+        enabled = false
+    }
 }

@@ -1,7 +1,15 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.agent.model.AgentHistoryTrimmer
+import io.github.mangi.eta.agent.model.AgentToolDirectory
+import io.github.mangi.eta.agent.model.AgentToolResultPreviews
+import io.github.mangi.eta.agent.model.AgentToolSchemaCompactor
+import io.github.mangi.eta.agent.model.LocalToolProfile
+import io.github.mangi.eta.agent.model.LocalToolProfileStore
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.prompt.AgentToolPolicyStore
+import io.github.mangi.eta.agent.prompt.PromptCustomizationStore
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
@@ -23,6 +31,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
+import io.github.mangi.eta.data.provider.isLocalEndpoint
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
@@ -34,7 +43,6 @@ import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
-import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.provider.gemini.GeminiEphemeralState
 
@@ -127,12 +135,26 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
+        restrictedToolNames: Set<String>? = null,
+        resultPreviewSourceAllowed: ((String) -> Boolean)? = null,
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
+        // 自定义提示词与工具白名单是正式配置：每次 run 开始读一次，避免轮内改动让前缀反复失效。
+        val customization = PromptCustomizationStore.load()
+        val toolPolicy = AgentToolPolicyStore.load()
+        val selectedProfile = LocalToolProfileStore.current(config.providerId, config.model)
+        // Task templates apply to the user's main run, not restricted reviews or child agents.
+        val localProfile = if (selectedProfile.isTaskTemplate && (restrictedToolNames != null || toolFilter != null)) {
+            LocalToolProfile.FULL
+        } else selectedProfile
+        val requestConfig = localProfile.requestConfig(config)
+        val resultPreviews = if (localProfile.isTaskTemplate && resultPreviewSourceAllowed != null && !compactOnly && !rewriteReply) {
+            AgentToolResultPreviews()
+        } else null
         val initialCapabilities = capabilitiesProvider()
         val messages = AgentPromptBuilder.buildInitialMessages(
-            config,
+            requestConfig,
             prompt,
             images,
             history,
@@ -141,6 +163,10 @@ internal object AgentModelClient {
             rootAvailable = initialCapabilities.rootAvailable,
             roleplayContext = roleplayContext,
             executionContext = executionContext,
+            virtualScreenEnabled = initialCapabilities.virtualScreenEnabled,
+            virtualScreenFallbackEnabled = initialCapabilities.virtualScreenFallbackEnabled,
+            customization = customization,
+            localProfile = localProfile,
             extraSystemContext = extraSystemContext,
         )
         if (rewriteReply) {
@@ -160,17 +186,21 @@ internal object AgentModelClient {
         val transcript = JSONArray()
         // 旧 history 中的无效消息可能在组装时被跳过，系统边界不能由 history 条数倒推。
         val systemCount = AgentPromptBuilder.buildSystemMessages(
-            config,
-            skillContext,
-            memoryContext,
-            initialCapabilities.rootAvailable,
-            roleplayContext,
-            executionContext,
-            extraSystemContext,
+            requestConfig, skillContext, memoryContext, initialCapabilities.rootAvailable, roleplayContext, executionContext, extraSystemContext, initialCapabilities.virtualScreenEnabled, initialCapabilities.virtualScreenFallbackEnabled, customization, localProfile,
         ).length()
+        // MCP 工具只在 run 开始时压一次：每轮重复解析这 190KB JSON 纯属浪费。
+        val remoteToolNames = (0 until additionalTools.length()).mapNotNull { index ->
+            additionalTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
+                ?.takeIf { it.startsWith("mcp_") }
+        }.toSet()
+        val compactedAdditionalTools = if (additionalTools.length() == 0) {
+            additionalTools
+        } else {
+            JSONArray(additionalTools.toString()).also { AgentToolSchemaCompactor.compactMcp(it) }
+
+        }
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
-            if (rewriteReply) return JSONArray()
-            val tools = AgentToolCatalog.build(
+            val built = AgentToolDirectory.build(
                 terminalTools = config.terminalTools,
                 browserTools = config.browserTools,
                 deviceDirectTools = config.deviceDirectTools,
@@ -182,14 +212,44 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
-                disabledTools = Prefs.disabledTools(),
+                localProfile = localProfile,
+                policy = toolPolicy,
+                additionalTools = compactedAdditionalTools,
+                restrictedToolNames = restrictedToolNames,
+                rewriteReply = rewriteReply,
             )
-            for (index in 0 until additionalTools.length()) {
-                tools.put(additionalTools.opt(index))
+            // 子代理用 toolFilter 在父工具目录上裁剪；主运行不传，走原样。
+            val enabled = JSONArray().also { result ->
+                for (index in 0 until built.length()) {
+                    val schema = built.getJSONObject(index)
+                    val name = schema.optJSONObject("function")?.optString("name").orEmpty()
+                    if (Prefs.isToolEnabled(name)) result.put(schema)
+                }
             }
-            return toolFilter?.invoke(tools) ?: tools
+            return toolFilter?.invoke(enabled) ?: enabled
         }
         val tools = toolsFor(initialCapabilities)
+        val templateInitialTools = if (localProfile.isTaskTemplate) toolNames(tools) else null
+        fun templateScoped(catalog: JSONArray): JSONArray {
+            val allowed = templateInitialTools ?: return catalog
+            return JSONArray().also { scoped ->
+                for (i in 0 until catalog.length()) {
+                    val entry = catalog.getJSONObject(i)
+                    if (toolName(entry) in allowed) scoped.put(entry)
+                }
+            }
+        }
+        // 只在请求侧丢最老轮次：数据库与界面一条不删；系统提示、记忆与当前输入永不裁。
+        val trimOutcome = if (rewriteReply || compactOnly) AgentHistoryTrimmer.Outcome() else
+            AgentHistoryTrimmer.trimInPlace(
+                messages = messages,
+                systemCount = systemCount,
+                contextWindow = config.knownContextWindow,
+                reservedTokens = AgentHistoryTrimmer.estimateTokens(tools.toString()),
+            )
+        if (trimOutcome.omittedMessages > 0) {
+            onEvent(AgentEvent.HistoryTrimmed(trimOutcome.omittedMessages, trimOutcome.omittedUserRounds))
+        }
         onEvent(
             AgentEvent.RunStarted(
                 initialImages = images.size,
@@ -202,27 +262,27 @@ internal object AgentModelClient {
         // Root 授权真正变化时整体重建；其余能力只增不减：短暂不可用的工具仍保留，执行时自行报告错误码。
         var promptRootAvailable = initialCapabilities.rootAvailable
         var publishedTools = tools
+        var promptVirtualScreenEnabled = initialCapabilities.virtualScreenEnabled
+        var promptVirtualScreenFallbackEnabled = initialCapabilities.virtualScreenFallbackEnabled
         fun toolsForRound(): JSONArray {
             val capabilities = capabilitiesProvider()
-            if (capabilities.rootAvailable != promptRootAvailable) {
+            if (capabilities.rootAvailable != promptRootAvailable ||
+                capabilities.virtualScreenEnabled != promptVirtualScreenEnabled ||
+                capabilities.virtualScreenFallbackEnabled != promptVirtualScreenFallbackEnabled) {
                 val systemMessages = AgentPromptBuilder.buildSystemMessages(
-                    config,
-                    skillContext,
-                    memoryContext,
-                    capabilities.rootAvailable,
-                    roleplayContext,
-                    executionContext,
-                    extraSystemContext,
+                    requestConfig, skillContext, memoryContext, capabilities.rootAvailable, roleplayContext, executionContext, extraSystemContext, capabilities.virtualScreenEnabled, capabilities.virtualScreenFallbackEnabled, customization, localProfile,
                 )
                 for (index in 0 until systemMessages.length()) {
                     messages.put(index, systemMessages.getJSONObject(index))
                 }
                 promptRootAvailable = capabilities.rootAvailable
-                publishedTools = toolsFor(capabilities)
+                promptVirtualScreenEnabled = capabilities.virtualScreenEnabled
+                promptVirtualScreenFallbackEnabled = capabilities.virtualScreenFallbackEnabled
+                publishedTools = templateScoped(toolsFor(capabilities))
                 return publishedTools
             }
             val published = toolNames(publishedTools)
-            val added = toolsFor(capabilities).let { fresh ->
+            val added = templateScoped(toolsFor(capabilities)).let { fresh ->
                 (0 until fresh.length()).map(fresh::getJSONObject).filter { toolName(it) !in published }
             }
             if (added.isNotEmpty()) {
@@ -237,22 +297,46 @@ internal object AgentModelClient {
             onContextSnapshot = if (rewriteReply) ({ _ -> }) else onContextSnapshot,
             onTranscript = onTranscript,
             sessionId = sessionId,
-            config = config,
+            config = requestConfig,
             messages = messages,
             tools = tools,
             provider = provider,
-            // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
-            // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
-                val unavailable = AgentToolRequirements.find(call.name)
-                    ?.let { capabilitiesProvider().unavailableCode(call.name) }
-                if (unavailable == null) {
-                    toolExecutor.execute(call)
+            toolExecutor = ToolExecutor { call ->
+                if (!Prefs.isToolEnabled(call.name) || !toolPolicy.allows(call.name)) {
+                    ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_ALLOWED_BY_POLICY")
+                        .put("message", "该工具不在本次工具白名单中，未执行").toString())
+                } else if (templateInitialTools != null && call.name !in templateInitialTools) {
+                    ToolResult(JSONObject().put("ok", false).put("code", "TOOL_NOT_ALLOWED_BY_PROFILE")
+                        .put("message", "该工具不在本轮任务模板中，未执行").toString())
+                } else if (restrictedToolNames != null && call.name !in restrictedToolNames) {
+                    ToolResult(JSONObject().put("ok", false).put("code", "REVIEW_TOOL_DENIED")
+                        .put("message", "此工具不属于自动复盘能力").toString())
                 } else {
-                    ToolResult(
-                        JSONObject().put("ok", false).put("code", unavailable)
-                            .put("message", "该工具当前不可用（$unavailable），本次未执行").toString(),
-                    )
+                    val unavailable = AgentToolRequirements.find(call.name)
+                        ?.let { capabilitiesProvider().unavailableCode(call.name) }
+                    if (unavailable == null) {
+                        val refArgs = AgentToolResultPreviews.referenceArguments(call)
+                        if (refArgs == null) {
+                            toolExecutor.execute(call)
+                        } else if (call.name == "read_file" && resultPreviews != null && resultPreviewSourceAllowed != null) {
+                            val livePolicy = AgentToolPolicyStore.load()
+                            val capabilities = capabilitiesProvider()
+                            val fileAllowed = livePolicy.allows(call.name) && resultPreviewSourceAllowed(call.name)
+                            resultPreviews.read(refArgs, capabilities.rootAvailable) { source ->
+                                fileAllowed && Prefs.isToolEnabled(source) && toolPolicy.allows(source) &&
+                                    livePolicy.allows(source) && templateInitialTools?.contains(source) == true &&
+                                    resultPreviewSourceAllowed(source) && capabilities.unavailableCode(source) == null
+                            }
+                        } else {
+                            ToolResult(JSONObject().put("ok", false).put("code", "UNSUPPORTED_FILE_REFERENCE")
+                                .put("message", "结果引用只能由当前运行的 read_file 分页读取，本次未执行").toString(), sensitive = true)
+                        }
+                    } else {
+                        ToolResult(
+                            JSONObject().put("ok", false).put("code", unavailable)
+                                .put("message", "该工具当前不可用（$unavailable），本次未执行").toString(),
+                        )
+                    }
                 }
             },
             runController = runController,
@@ -261,7 +345,10 @@ internal object AgentModelClient {
             purpose = if (rewriteReply) ProviderRequestPurpose.REPLY_REWRITE else ProviderRequestPurpose.CHAT,
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
+            remoteToolNames = remoteToolNames,
             toolsForRound = ::toolsForRound,
+            resultPreviews = resultPreviews,
+            previewRootAvailable = { capabilitiesProvider().rootAvailable },
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -299,7 +386,8 @@ internal object AgentModelClient {
             AppStrings.get(R.string.model_err_base_url_required, "请先配置 API 地址")
         }
         when {
-            authMode == ProviderAuthModes.API_KEY -> require(apiKey.isNotBlank()) {
+            ProviderAuthModes.isBorrowedVendor(authMode) -> Unit
+            authMode == ProviderAuthModes.API_KEY -> require(apiKey.isNotBlank() || baseUrl.isLocalEndpoint()) {
                 AppStrings.get(R.string.model_err_api_key_required, "请先配置 API Key")
             }
             ProviderAuthModes.isOAuth(authMode) -> {
@@ -379,6 +467,7 @@ internal object AgentModelClient {
         val vertexProject: String = "",
         val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
         val hostedWebSearchEnabled: Boolean = false,
+        val supportsSearchSuggestions: Boolean = false,
         val terminalTools: Boolean = false,
         val browserTools: Boolean = true,
         val deviceDirectTools: Boolean = true,
@@ -393,12 +482,13 @@ internal object AgentModelClient {
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val authMode: String = ProviderAuthModes.API_KEY,
+        val configuredModelId: String? = null,
     ) {
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {
                 ProviderTypes.OPENAI_COMPATIBLE -> openAiEndpointMode == OpenAiEndpointMode.RESPONSES
                 ProviderTypes.GEMINI -> GeminiEndpointMode.normalize(geminiEndpointMode) == GeminiEndpointMode.AI_STUDIO &&
-                    GeminiModelCapabilities.supportsHostedSearch(model)
+                    supportsSearchSuggestions && GeminiModelCapabilities.supportsHostedSearch(model)
                 else -> false
             }
 

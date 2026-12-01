@@ -2,6 +2,10 @@
 
 [简体中文](README.md) | **English**
 
+This is the **unofficial Time-IU fork** of [Mangi-11/Eta](https://github.com/Mangi-11/Eta), with custom work incorporating [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por). This merge worktree is not a released or device-validated build. The upstream capability guide below is retained as reference.
+
+Build locally using [BUILD.md](BUILD.md); GitHub Actions and other CI services are not a build target for this fork. See [third-party notices](THIRD_PARTY.md) and the [custom integration notes](docs/custom/eta-por-integration.md) for attribution and licensing boundaries.
+
 [![GitHub Stars](https://img.shields.io/github/stars/Mangi-11/Eta?logo=github&label=Stars&color=1677FF)](https://github.com/Mangi-11/Eta/stargazers)
 [![Total GitHub Releases downloads](https://img.shields.io/github/downloads/Mangi-11/Eta/total?logo=github&label=Downloads&color=1677FF)](https://github.com/Mangi-11/Eta/releases)
 ![minSdk 34](https://img.shields.io/badge/minSdk-34-3DDC84?logo=android&logoColor=white)
@@ -23,7 +27,7 @@ Benchmarked against built-in OEM system assistants, Eta integrates deeply with A
 
 Bring your own **API key (BYOK)** or sign in with a **Codex (ChatGPT) / Grok subscription**—you choose the model. Requires **Android 14+** across phone brands, with core features available without root; Root and LSPosed unlock the background virtual display, deep personal context, and ROM entry points.
 
-[Download APK](https://github.com/Mangi-11/Eta/releases) · [Use Cases](#what-you-can-ask-eta) · [Capabilities](#core-capabilities) · [Permissions](#permissions--device-support) · [Getting Started](#getting-started) · [Why I Built Eta](docs/WHY_ETA_EN.md)
+[Upstream releases](https://github.com/Mangi-11/Eta/releases) · [Use Cases](#what-you-can-ask-eta) · [Capabilities](#core-capabilities) · [Permissions](#permissions--device-support) · [Getting Started](#getting-started) · [Why I Built Eta](docs/WHY_ETA_EN.md)
 
 ## What You Can Ask Eta
 
@@ -94,7 +98,7 @@ See [Device Support & Permissions](docs/ROOTLESS_SUPPORT.md) for full details.
 
 ## Getting Started
 
-1. Download and install the APK from [Releases](https://github.com/Mangi-11/Eta/releases), then open **Model providers** to configure an API key (or sign in with Codex / Grok) and add a model.
+1. Download and install the APK from [upstream Releases](https://github.com/Mangi-11/Eta/releases), then open **Model providers** to configure an API key (or sign in with Codex / Grok) and add a model.
 2. Open **Permissions** to grant the permissions you need, and enable autostart and lock Eta in Recents in your system settings.
 3. *(Optional)* Open **Linux tool environment** to install a Linux distribution and common tools.
 4. *(Optional, for Root / LSPosed devices)* Grant Root access to Eta, activate the Eta module in LSPosed Manager, select the required scopes, and reboot your device.
@@ -147,3 +151,11 @@ Copyright © 2026 [蛮吉 (Mangi-11)](https://github.com/Mangi-11)
 This project is open source under GPL-3.0; see [LICENSE](LICENSE) for details.
 
 <sub>Community: <a href="https://linux.do">LINUX DO</a></sub>
+
+## Custom baseline: v3.4.4 Performance / Compact Preview (historical)
+
+These figures and results describe the earlier unofficial COUI-based v3.4.4 preview, not this merge. The signed APK is reduced from 59.7 MB to 28.1 MB (52.9%) using R8/resource shrinking without removing speech engines, features or UI styles. Streaming Markdown render-target parsing is coalesced at a bounded cadence; network, persisted messages and final text are unchanged.
+
+[Changes and verification limits](docs/publication-perf-compact/release-notes.md) · [Build](BUILD.md) · [Third-party notices](THIRD_PARTY.md)
+
+Release denotes the build type, not complete device acceptance. No measured CPU/FPS improvement is claimed. Existing custom signing certificate retained; back up before upgrading. Preserves Mangi-11/Eta, Oo0520/Eta-por and third-party source/license notices. Public upload does not establish that combined-source licensing review is complete. No private CI history or signing keys are included.

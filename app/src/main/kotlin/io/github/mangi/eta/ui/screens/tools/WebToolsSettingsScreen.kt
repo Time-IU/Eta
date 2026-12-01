@@ -36,15 +36,16 @@ import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -73,6 +74,7 @@ internal fun WebToolsSettingsScreen(onBack: () -> Unit) {
             Column {
                 SmallTitle(stringResource(R.string.web_tools_group_service))
                 Card(
+                    colors = settingsCardColors(),
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -359,6 +361,7 @@ private fun WebSectionGroup(
 ) {
     SmallTitle(title)
     Card(
+        colors = settingsCardColors(),
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),

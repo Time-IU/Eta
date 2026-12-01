@@ -1,11 +1,13 @@
 package io.github.mangi.eta.agent.runtime.ipc
 
+import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
 
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsPayload
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import io.github.mangi.eta.agent.model.AgentConversationCodec
@@ -26,9 +28,11 @@ import java.io.File
 import kotlinx.serialization.json.Json
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
+import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
+import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentLegacyConversationProjection
 
 /**
@@ -105,12 +109,20 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
-    private const val MODULE_PACKAGE = "io.github.mangi.eta"
+    const val MSG_PAUSE = 20
+    const val MSG_RESUME = 21
+
+    private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
     private const val KEY_TYPE = "type"
+    private const val KEY_EVENT_VIRTUAL_SCREEN = "virtual_screen"
     private const val KEY_RUN_ID = "run_id"
-    private const val KEY_PROMPT = "prompt"
+    /** 多开时全部活跃 runId 的列表键；KEY_RUN_ID 保留第一个，兼容旧调用方。 */
+    private const val KEY_ACTIVE_RUN_IDS = "active_run_ids"
+    const val KEY_PROMPT: String = "prompt"
+    /** 插话目标会话：带上它表示「只投给这个会话正在跑的 run」；空白＝调用方没有会话信息（旧客户端）。 */
+    const val KEY_CONVERSATION_ID: String = "conversation_id"
     private const val KEY_ASSISTANT_SCREEN_CONTEXT = "assistant_screen_context"
     private const val KEY_MODEL_SESSION_ID = "model_session_id"
     private const val KEY_PROVIDER_ID = "provider_id"
@@ -119,8 +131,10 @@ internal object AgentRuntimeWire {
     private const val KEY_PROVIDER_SOURCE_TYPE = "provider_source_type"
     private const val KEY_BASE_URL = "base_url"
     private const val KEY_API_KEY = "api_key"
+    private const val KEY_SUPPORTS_SEARCH_SUGGESTIONS = "supports_search_suggestions"
     private const val KEY_AUTH_MODE = "auth_mode"
     private const val KEY_MODEL = "model"
+    private const val KEY_CONFIGURED_MODEL_ID = "configured_model_id"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
     private const val KEY_CONTEXT_WINDOW = "context_window"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
@@ -200,6 +214,13 @@ internal object AgentRuntimeWire {
                     ?.let { AgentUiHandoffPayload.from(it.payload).conversationId }
                     ?.takeIf { it.isNotBlank() } ?: runId
             }
+
+        val virtualScreenOwner: String
+            get() = handoff?.let { entry ->
+                AgentExternalArchivePayload.from(entry.payload)?.let {
+                    AgentConversationIdentity.archiveConversationId(entry.source, it.conversationKey)
+                }
+            } ?: effectiveModelSessionId
     }
 
     enum class RunPhase(val wireValue: String) {
@@ -344,9 +365,11 @@ internal object AgentRuntimeWire {
         putString(KEY_PROVIDER_SOURCE_TYPE, request.config.providerSourceType)
         putString(KEY_BASE_URL, request.config.baseUrl)
         putString(KEY_AUTH_MODE, request.config.authMode)
+        putBoolean(KEY_SUPPORTS_SEARCH_SUGGESTIONS, request.config.supportsSearchSuggestions)
         putString(KEY_API_KEY, request.config.apiKey.takeIf { request.config.authMode == ProviderAuthModes.API_KEY }.orEmpty())
         putString(KEY_MODEL, request.config.model)
         putString(KEY_MODEL_DISPLAY_NAME, request.config.modelDisplayName)
+        putString(KEY_CONFIGURED_MODEL_ID, request.config.configuredModelId)
         putString("operation", request.operation)
         request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
@@ -485,9 +508,11 @@ internal object AgentRuntimeWire {
                 apiKey = bundle.getString(KEY_API_KEY).orEmpty().takeIf {
                     bundle.getString(KEY_AUTH_MODE, ProviderAuthModes.API_KEY) == ProviderAuthModes.API_KEY
                 }.orEmpty(),
+                supportsSearchSuggestions = bundle.getBoolean(KEY_SUPPORTS_SEARCH_SUGGESTIONS, false),
                 authMode = bundle.getString(KEY_AUTH_MODE) ?: ProviderAuthModes.API_KEY,
                 model = bundle.getString(KEY_MODEL).orEmpty(),
                 modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
+                configuredModelId = bundle.getString(KEY_CONFIGURED_MODEL_ID),
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
                 autoCompactionEnabled = bundle.getBoolean(
                     KEY_AUTO_COMPACTION_ENABLED,
@@ -682,6 +707,17 @@ internal object AgentRuntimeWire {
             )
         }
 
+    /** 多开时在跑的会话不止一个：把全部活跃 runId 一起回给 UI，避免其余会话被误判为中断。 */
+    fun activeRunBundle(runIds: List<String>): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runIds.firstOrNull().orEmpty())
+        putStringArrayList(KEY_ACTIVE_RUN_IDS, ArrayList(runIds))
+    }
+
+    fun activeRunIdsFromBundle(bundle: Bundle): List<String> =
+        bundle.getStringArrayList(KEY_ACTIVE_RUN_IDS)
+            ?.filter { runId -> runId.isNotBlank() }
+            .orEmpty()
+
     fun attachRunResponseBundle(runId: String, attached: Boolean): Bundle = Bundle().apply {
         putString(KEY_RUN_ID, runId)
         putBoolean(KEY_OK, attached)
@@ -730,8 +766,13 @@ internal object AgentRuntimeWire {
         }
     }
 
-    /** 将 [AgentEvent] 打包为可跨进程传递的 [Bundle]。 */
-    fun eventToBundle(event: AgentEvent): Bundle = Bundle().apply {
+    /** 旧 Runtime 未携带执行位置时返回 null。 */
+    fun eventVirtualScreenFromBundle(bundle: Bundle): Boolean? =
+        if (bundle.containsKey(KEY_EVENT_VIRTUAL_SCREEN)) bundle.getBoolean(KEY_EVENT_VIRTUAL_SCREEN) else null
+
+    /** 将 [AgentEvent] 和可选的执行位置打包为可跨进程传递的 [Bundle]。 */
+    fun eventToBundle(event: AgentEvent, virtualScreen: Boolean? = null): Bundle = Bundle().apply {
+        virtualScreen?.let { putBoolean(KEY_EVENT_VIRTUAL_SCREEN, it) }
         when (event) {
             is AgentEvent.GuiControlChanged -> {
                 putString(KEY_TYPE, "gui_control_changed")
@@ -749,6 +790,12 @@ internal object AgentRuntimeWire {
                 putString(KEY_TYPE, "round_started")
                 putInt("round", event.round)
                 putInt("message_count", event.messageCount)
+            }
+
+            is AgentEvent.HistoryTrimmed -> {
+                putString(KEY_TYPE, "history_trimmed")
+                putInt("omitted_messages", event.omittedMessages)
+                putInt("omitted_rounds", event.omittedUserRounds)
             }
 
             is AgentEvent.ContextCompaction -> {
@@ -814,6 +861,14 @@ internal object AgentRuntimeWire {
                 if (event.sources.isNotEmpty()) {
                     putString("sources_json", json.encodeToString(event.sources))
                 }
+            }
+
+            is AgentEvent.SearchSuggestions -> {
+                require(event.round >= 0 && event.index >= 0 && SearchSuggestionsPayload.isValidHtml(event.html))
+                putString(KEY_TYPE, "search_suggestions")
+                putInt("round", event.round)
+                putInt("index", event.index)
+                putString("html", event.html)
             }
 
             is AgentEvent.AssistantReceived -> {
@@ -925,6 +980,11 @@ internal object AgentRuntimeWire {
     fun eventFromBundle(bundle: Bundle): AgentEvent? = when (bundle.getString(KEY_TYPE)) {
         "gui_control_changed" -> GuiControlStatus.fromWireValue(bundle.getString("status").orEmpty())
             ?.let { AgentEvent.GuiControlChanged(it) }
+        "history_trimmed" -> AgentEvent.HistoryTrimmed(
+            omittedMessages = bundle.getInt("omitted_messages"),
+            omittedUserRounds = bundle.getInt("omitted_rounds"),
+        )
+
         "run_started" -> AgentEvent.RunStarted(
             initialImages = bundle.getInt("initial_images"),
             initialImageBytes = bundle.getInt("initial_image_bytes"),
@@ -997,6 +1057,11 @@ internal object AgentRuntimeWire {
             elapsedMs = bundle.optionalLong("elapsed_ms"),
             sources = bundle.getString("sources_json")?.let(::decodeCitationSources).orEmpty(),
         )
+
+        "search_suggestions" -> bundle.getString("html")
+            ?.takeIf(SearchSuggestionsPayload::isValidHtml)
+            ?.let { AgentEvent.SearchSuggestions(bundle.getInt("round", -1), bundle.getInt("index", -1), it) }
+            ?.takeIf { it.round >= 0 && it.index >= 0 }
 
         "assistant_received" -> AgentEvent.AssistantReceived(
             round = bundle.getInt("round"),
@@ -1092,6 +1157,13 @@ internal object AgentRuntimeWire {
         }
 
     private fun Bundle.putTokenUsage(usage: AgentTokenUsage, prefix: String = "usage_") {
+        usage.requestDurationMs?.let { putLong("${prefix}duration_ms", it) }
+        usage.systemPromptTokens?.let { putInt("${prefix}system_prompt", it) }
+        usage.toolDefinitionTokens?.let { putInt("${prefix}tool_defs", it) }
+        usage.conversationTokens?.let { putInt("${prefix}conversation", it) }
+        usage.firstTokenMs?.let { putLong("${prefix}first_token_ms", it) }
+        usage.toolDurationMs?.let { putLong("${prefix}tool_duration_ms", it) }
+        usage.requestCount?.let { putInt("${prefix}request_count", it) }
         usage.contextTokens?.let { putInt("${prefix}context", it) }
         usage.inputTokens?.let { putInt("${prefix}input", it) }
         usage.outputTokens?.let { putInt("${prefix}output", it) }
@@ -1110,6 +1182,13 @@ internal object AgentRuntimeWire {
 
     private fun Bundle.getTokenUsage(prefix: String = "usage_"): AgentTokenUsage =
         AgentTokenUsage(
+            requestDurationMs = optionalLong("${prefix}duration_ms"),
+            systemPromptTokens = optionalInt("${prefix}system_prompt"),
+            toolDefinitionTokens = optionalInt("${prefix}tool_defs"),
+            conversationTokens = optionalInt("${prefix}conversation"),
+            firstTokenMs = optionalLong("${prefix}first_token_ms"),
+            toolDurationMs = optionalLong("${prefix}tool_duration_ms"),
+            requestCount = optionalInt("${prefix}request_count"),
             contextTokens = optionalInt("${prefix}context"),
             inputTokens = optionalInt("${prefix}input"),
             outputTokens = optionalInt("${prefix}output"),

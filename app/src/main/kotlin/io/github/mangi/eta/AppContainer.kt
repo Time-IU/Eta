@@ -1,6 +1,16 @@
 package io.github.mangi.eta
 
 import android.content.Context
+import io.github.mangi.eta.agent.automation.AgentTaskScheduler
+import io.github.mangi.eta.agent.automation.AutoBackupAlarm
+import io.github.mangi.eta.agent.display.VirtualScreenFloatWindow
+import io.github.mangi.eta.agent.display.VscrDiag
+import io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard
+import io.github.mangi.eta.agent.github.GitHubAccountManager
+import io.github.mangi.eta.core.DiagnosticsAutoExport
+import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.db.TextStoreMaintenance
+import io.github.mangi.eta.data.repository.AutoBackupRunner
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
@@ -48,6 +58,9 @@ internal class AppContainer(
         TerminalRuntime.initialize(appContext)
         RootAccess.initialize(appContext)
         SettingsDataStore.init(appContext)
+        runCatching { VscrDiag.init(appContext) }
+        VirtualScreenFloatWindow.init(appContext)
+        runCatching { AgentConfirmGuard.init(appContext) }
 
         val predictiveBackEnabled = runBlocking(Dispatchers.IO) {
             appearanceSettingsRepository.settings().predictiveBackEnabled
@@ -58,11 +71,27 @@ internal class AppContainer(
         providerRepository.init(appContext)
         mcpServerRepository.init(appContext)
         scheduledTaskRepository.init(appContext)
+        GitHubAccountManager.init(appContext)
 
         scheduleBackgroundWarmup()
     }
 
     private fun scheduleBackgroundWarmup() {
+        applicationScope.launch {
+            warmup("Text storage maintenance") { TextStoreMaintenance.runOnceIfNeeded(appContext) }
+            warmup("Automation recovery") {
+                EtaDatabase.get(appContext).agentTaskDao().recoverInterrupted(System.currentTimeMillis())
+                AgentTaskScheduler.enqueueDue(appContext)
+                AgentTaskScheduler.refresh(appContext)
+            }
+        }
+        applicationScope.launch {
+            warmup("Automatic backup recovery") {
+                AutoBackupAlarm.refresh(appContext)
+                AutoBackupRunner.maybeRun(appContext)
+            }
+            warmup("Diagnostics export scheduling") { DiagnosticsAutoExport.refresh(appContext) }
+        }
         applicationScope.launch {
             TerminalRuntime.backgroundJobs(appContext).resume()
         }
@@ -96,6 +125,15 @@ internal class AppContainer(
                     "Agent skill index prewarm failed: type=${throwable.safeLogType()}",
                 )
             }
+        }
+    }
+    private suspend fun warmup(label: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AndroidAgentLogger.warn("$label unavailable: type=${error.safeLogType()}")
         }
     }
 }

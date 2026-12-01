@@ -151,22 +151,7 @@ private class BuiltinSkillAssetStore(
     fun seedMissingBuiltins(registryStore: SkillRegistryStore) {
         val registry = registryStore.read()
         val currentBuiltins = listBuiltins()
-        val builtinIds = currentBuiltins.mapTo(mutableSetOf()) { it.id }
         var changed = false
-
-        // 清理已从 manifest 下线的旧内置技能，不动用户自行安装的同名技能。
-        val retiredIds = registry.entries
-            .filter { (id, entry) -> entry.source == BUILTIN_SOURCE && id !in builtinIds }
-            .map { it.key }
-        retiredIds.forEach { retiredId ->
-            val targetDir = File(skillsRoot, retiredId)
-            if (Files.exists(targetDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                deleteSkillPathWithoutFollowingLinks(skillsRoot, targetDir)
-            }
-            registry.remove(retiredId)
-            changed = true
-        }
-
         currentBuiltins.forEach { builtin ->
             val entry = registry[builtin.id]
             if (entry?.installState == INSTALL_STATE_REMOVED_BUILTIN) return@forEach
@@ -174,8 +159,6 @@ private class BuiltinSkillAssetStore(
             val targetDir = File(skillsRoot, builtin.id)
             if (!isSafeBuiltinSkillInstallation(targetDir)) {
                 installBuiltinInternal(builtin)
-            } else {
-                syncBuiltinSkillFileIfChanged(builtin, targetDir)
             }
             if (entry?.source == BUILTIN_SOURCE && entry.installState == INSTALL_STATE_INSTALLED) {
                 return@forEach
@@ -188,17 +171,6 @@ private class BuiltinSkillAssetStore(
             changed = true
         }
         if (changed) registryStore.write(registry)
-    }
-
-    private fun syncBuiltinSkillFileIfChanged(builtin: BuiltinSkillAsset, targetDir: File) {
-        val assetBytes = runCatching {
-            context.assets.open("${builtin.assetPath}/SKILL.md").use { it.readBytes() }
-        }.getOrNull() ?: return
-        val localFile = File(targetDir, "SKILL.md")
-        val localBytes = runCatching { localFile.readBytes() }.getOrNull()
-        if (localBytes == null || !localBytes.contentEquals(assetBytes)) {
-            localFile.writeBytes(assetBytes)
-        }
     }
 
     fun installBuiltin(skillId: String, registryStore: SkillRegistryStore) {
@@ -407,16 +379,20 @@ class SkillIndexService(
     }
 
     /** 文件提交成功后，以单次 Room 事务登记用户 Skill，并同步清除索引缓存。 */
-    internal fun registerInstalledUserSkills(skillIds: List<String>) {
+    internal fun registerInstalledUserSkills(
+        skillIds: List<String>,
+        enabledById: Map<String, Boolean> = emptyMap(),
+    ) {
         withMutationLock {
             synchronized(indexLock) {
                 require(skillIds.none { builtinStore.findBuiltin(it) != null }) {
                     "不能把内置 Skill 登记为用户 Skill"
                 }
+                require(enabledById.keys.all { it in skillIds }) { "enabled state includes an unselected Skill" }
                 val registry = registryStore.readStrict()
                 skillIds.distinct().forEach { skillId ->
                     registry[skillId] = SkillRegistryEntry(
-                        enabled = true,
+                        enabled = enabledById[skillId] ?: true,
                         source = USER_SOURCE,
                         installState = INSTALL_STATE_INSTALLED,
                     )
@@ -641,6 +617,7 @@ class SkillLoader(private val skillsRoot: File) {
             scriptsDir = File(skillDir, "scripts").takeIf { it.isDirectory }?.absolutePath,
             assetsDir = File(skillDir, "assets").takeIf { it.isDirectory }?.absolutePath,
             triggerReason = triggerReason,
+            revision = parsed.revision,
         )
     }
 }

@@ -47,6 +47,16 @@ internal class AgentSkillTools(
         inspectedGitHubSnapshots.clear()
     }
 
+    fun manage(args: JSONObject, authoring: io.github.mangi.eta.agent.skill.SkillAuthoringService?, writable: Boolean): String {
+        if (!writable) return errorResult("SKILL_READ_ONLY", "角色会话不能改写公共技能")
+        if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
+        val service = authoring ?: return errorResult("SKILLS_UNAVAILABLE", "技能编写服务未初始化")
+        val result = service.manage(args, isClosed)
+        if (result.optBoolean("ok")) mutatedSkillIds += SkillParser.normalizeSkillLookup(result.getString("skillId"))
+        if (result.optBoolean("recoveryRequired")) skillTreeMutationUncertain.set(true)
+        return result.toString()
+    }
+
     fun list(args: JSONObject): String {
         if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
         val indexService = skillIndexService

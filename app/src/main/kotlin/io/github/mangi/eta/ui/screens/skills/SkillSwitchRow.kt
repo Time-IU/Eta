@@ -22,16 +22,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.ItemDescriptionDialog
+import io.github.mangi.eta.ui.components.CompactGlassMenuContentPadding
+import io.github.mangi.eta.ui.components.CompactGlassMenuDivider
+import io.github.mangi.eta.ui.components.CompactGlassMenuItem
+import io.github.mangi.eta.ui.components.compactGlassMenuSizing
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.SkillItemUi
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
@@ -110,6 +111,8 @@ internal fun SkillSwitchRow(
             onDismissRequest = { showMenu = false },
             anchor = moreAnchor,
             backdrop = overlayBackdrop,
+            sizing = compactGlassMenuSizing(),
+            contentPadding = CompactGlassMenuContentPadding,
             anchorContent = {
                 Icon(
                     imageVector = MiuixIcons.Glass.More,
@@ -119,7 +122,7 @@ internal fun SkillSwitchRow(
                 )
             },
         ) {
-            GlassPopupItem(
+            CompactGlassMenuItem(
                 text = stringResource(R.string.ui_view_description),
                 icon = MiuixIcons.Glass.Info,
                 onClick = {
@@ -128,14 +131,8 @@ internal fun SkillSwitchRow(
                 },
             )
             if (onDelete != null) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(
-                        horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-                        vertical = GlassPopupDefaults.DividerPaddingVertical,
-                    ),
-                    thickness = GlassPopupDefaults.DividerThickness,
-                )
-                GlassPopupItem(
+                CompactGlassMenuDivider()
+                CompactGlassMenuItem(
                     text = stringResource(R.string.ui_delete_3755f5),
                     icon = MiuixIcons.Glass.Delete,
                     enabled = enabled,

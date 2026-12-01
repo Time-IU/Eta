@@ -44,6 +44,7 @@ internal data class MarkdownInlineStyle(
 internal data class MarkdownInlineContent(
     val text: AnnotatedString,
     val inlineMath: List<InlineMathSpec> = emptyList(),
+    val sourceRuns: List<MarkdownSourceRun> = emptyList(),
 )
 
 /**
@@ -61,10 +62,12 @@ internal class MarkdownInlineBuilder(
     private val mathCache: MarkdownMathLayoutCache = markdownMathLayoutCache,
 ) {
     private val inlineMathSpecs = ArrayList<InlineMathSpec>()
+    private val sourceRuns = ArrayList<MarkdownSourceRun>()
     private var lastAppendedChar: Char = '\u0000'
 
     fun build(nodes: List<ASTNode>): MarkdownInlineContent {
         inlineMathSpecs.clear()
+        sourceRuns.clear()
         lastAppendedChar = '\u0000'
         val builder = AnnotatedString.Builder()
         val state = LineState()
@@ -75,7 +78,7 @@ internal class MarkdownInlineBuilder(
         } else {
             inlineMathSpecs.filter { it.rangeEnd <= trimmed.length }
         }
-        return MarkdownInlineContent(text = trimmed, inlineMath = retainedMath)
+        return MarkdownInlineContent(text = trimmed, inlineMath = retainedMath, sourceRuns = sourceRuns.toList())
     }
 
     /** 软换行后的缩进与引用前缀（`>`）属于块结构，不属于正文。 */
@@ -93,14 +96,14 @@ internal class MarkdownInlineBuilder(
         if (type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.HARD_LINE_BREAK) {
             // 聊天输出里的单个换行几乎总是作者想要的换行；按 CommonMark 折成空格会
             // 在中文之间插入多余空白，也会让模型刻意分行的内容挤成一段。
-            if (!(type == MarkdownTokenTypes.EOL && state.afterHardBreak)) appendTracked('\n')
+            if (!(type == MarkdownTokenTypes.EOL && state.afterHardBreak)) appendMapped("\n", node)
             state.afterHardBreak = type == MarkdownTokenTypes.HARD_LINE_BREAK
             state.atLineStart = true
             return
         }
         state.afterHardBreak = false
         when (type) {
-            MarkdownTokenTypes.WHITE_SPACE -> appendTracked(' ')
+            MarkdownTokenTypes.WHITE_SPACE -> appendMapped(" ", node)
             MarkdownElementTypes.STRONG -> withStyle(
                 SpanStyle(fontWeight = FontWeight.Bold, color = style.strongColor),
             ) {
@@ -112,7 +115,7 @@ internal class MarkdownInlineBuilder(
             GFMElementTypes.STRIKETHROUGH -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
                 appendChildren(node, state)
             }
-            MarkdownElementTypes.CODE_SPAN -> appendCode(codeSpanText(node))
+            MarkdownElementTypes.CODE_SPAN -> appendCode(node)
             GFMElementTypes.INLINE_MATH, GFMElementTypes.BLOCK_MATH -> appendMath(node)
             MarkdownElementTypes.INLINE_LINK -> appendInlineLink(node, state)
             MarkdownElementTypes.FULL_REFERENCE_LINK -> appendReferenceLink(
@@ -128,17 +131,19 @@ internal class MarkdownInlineBuilder(
                 state = state,
             )
             MarkdownElementTypes.AUTOLINK -> {
-                val url = node.children.firstOrNull { it.type == MarkdownTokenTypes.AUTOLINK }?.text() ?: node.text()
-                appendUrl(url.removeSurrounding("<", ">"))
+                val urlNode = node.children.firstOrNull { it.type == MarkdownTokenTypes.AUTOLINK } ?: node
+                val raw = urlNode.text()
+                val url = raw.removeSurrounding("<", ">")
+                appendUrl(url, urlNode.startOffset + if (url.length != raw.length) 1 else 0)
             }
             GFMTokenTypes.GFM_AUTOLINK, MarkdownTokenTypes.AUTOLINK, MarkdownTokenTypes.EMAIL_AUTOLINK ->
-                appendUrl(node.text())
+                appendUrl(node.text(), node.startOffset)
             MarkdownElementTypes.IMAGE -> appendImage(node, state)
             MarkdownTokenTypes.HTML_TAG -> appendHtmlTag(node, state)
             else -> when {
                 isDelimiterOf(type, parent) -> Unit
                 node.children.isNotEmpty() -> appendChildren(node, state)
-                else -> appendTracked(decodeMarkdownText(node.text()))
+                else -> appendDecoded(node)
             }
         }
         state.atLineStart = false
@@ -281,7 +286,8 @@ internal class MarkdownInlineBuilder(
         return pairs
     }
 
-    private fun AnnotatedString.Builder.appendCode(code: String) {
+    private fun AnnotatedString.Builder.appendCode(node: ASTNode) {
+        val (code, start) = codeSpanText(node)
         withStyle(
             SpanStyle(
                 fontFamily = EtaMonospace,
@@ -292,7 +298,7 @@ internal class MarkdownInlineBuilder(
         ) {
             // 前后窄空格让底色不紧贴字形边缘，读起来像独立的代码标记。
             appendTracked(' ')
-            appendTracked(code)
+            appendMapped(code, start)
             appendTracked(' ')
         }
     }
@@ -303,7 +309,7 @@ internal class MarkdownInlineBuilder(
         val displayList = mathCache.layout(latex = latex, displayMode = false)
         if (displayList == null) {
             // 解析失败或原生引擎不可用时完整保留带定界符的原文，不隐藏或截断字符。
-            appendTracked(rawSource)
+            appendMapped(rawSource, node)
             return
         }
         val leadingEm = if (lastAppendedChar.needsCjkMathKerning()) INLINE_CJK_MATH_GAP_EM else 0f
@@ -348,7 +354,7 @@ internal class MarkdownInlineBuilder(
         val destination = labelNode?.let { links?.getLinkInfo(it.text()) }?.destination?.toString()
         if (destination == null) {
             // 没有对应定义时它只是带方括号的普通文字，原样保留。
-            appendTracked(decodeMarkdownText(node.text()))
+            appendDecoded(node)
             return
         }
         appendLink(url = destination, textNode = textNode, fallback = node, state = state)
@@ -371,7 +377,7 @@ internal class MarkdownInlineBuilder(
                     state = state,
                 )
             } else {
-                appendTracked(decodeMarkdownText(fallback.text()))
+                appendDecoded(fallback)
             }
         }
         if (safeUrl == null) {
@@ -381,30 +387,38 @@ internal class MarkdownInlineBuilder(
         }
     }
 
-    private fun AnnotatedString.Builder.appendUrl(raw: String) {
+    private fun AnnotatedString.Builder.appendUrl(raw: String, sourceStart: Int) {
         val url = if (raw.startsWith("www.", ignoreCase = true)) "https://$raw" else raw
         val safeUrl = safeLinkUrl(url)
-        if (safeUrl == null) appendTracked(raw) else withLink(linkAnnotation(safeUrl)) { appendTracked(raw) }
+        if (safeUrl == null) appendMapped(raw, sourceStart) else withLink(linkAnnotation(safeUrl)) { appendMapped(raw, sourceStart) }
     }
 
     /** 聊天不加载远程图片：以替代文字作为可点开的链接，内容不丢失也不产生网络请求。 */
     private fun AnnotatedString.Builder.appendImage(node: ASTNode, state: LineState) {
         val link = node.child(MarkdownElementTypes.INLINE_LINK)
-        val alt = link?.child(MarkdownElementTypes.LINK_TEXT)?.text()?.removeSurrounding("[", "]").orEmpty()
-        val destination = link?.child(MarkdownElementTypes.LINK_DESTINATION)?.text()?.removeSurrounding("<", ">")
-        val label = alt.ifBlank { destination.orEmpty() }
-        val safeUrl = destination?.let(::safeLinkUrl)
-        if (safeUrl == null) appendTracked(label) else withLink(linkAnnotation(safeUrl)) { appendTracked(label) }
+        val altNode = link?.child(MarkdownElementTypes.LINK_TEXT)
+        val altRaw = altNode?.text().orEmpty()
+        val alt = altRaw.removeSurrounding("[", "]")
+        val destNode = link?.child(MarkdownElementTypes.LINK_DESTINATION)
+        val destRaw = destNode?.text().orEmpty()
+        val destination = destRaw.removeSurrounding("<", ">")
+        val label = if (alt.isNotBlank() && altNode != null) {
+            { appendMapped(alt, altNode.startOffset + if (alt.length != altRaw.length) 1 else 0) }
+        } else {
+            { if (destNode != null) appendMapped(destination, destNode.startOffset + if (destination.length != destRaw.length) 1 else 0) }
+        }
+        val safeUrl = safeLinkUrl(destination)
+        if (safeUrl == null) label() else withLink(linkAnnotation(safeUrl)) { label() }
         state.atLineStart = false
     }
 
     private fun AnnotatedString.Builder.appendHtmlTag(node: ASTNode, state: LineState) {
         val tag = node.text()
         if (BR_TAG.matches(tag)) {
-            appendTracked('\n')
+            appendMapped("\n", node)
             state.atLineStart = true
         } else {
-            appendTracked(tag)
+            appendMapped(tag, node)
         }
     }
 
@@ -419,6 +433,35 @@ internal class MarkdownInlineBuilder(
         lastAppendedChar = text.last()
     }
 
+    private fun AnnotatedString.Builder.appendMapped(text: String, node: ASTNode) =
+        appendMapped(text, node.startOffset, node.endOffset)
+
+    private fun AnnotatedString.Builder.appendMapped(text: String, start: Int, end: Int = start + text.length) {
+        if (text.isEmpty() || start >= end) return
+        sourceRuns += MarkdownSourceRun(start, end, length, length + text.length, end - start == text.length)
+        appendTracked(text)
+    }
+
+    private fun AnnotatedString.Builder.appendDecoded(node: ASTNode) {
+        val raw = node.text()
+        val renderedStart = length
+        var sourceCursor = node.startOffset
+        var renderedCursor = renderedStart
+        val decoded = decodeMarkdownText(raw) { start, end, outStart, outEnd ->
+            val absoluteStart = node.startOffset + start
+            if (sourceCursor < absoluteStart) {
+                sourceRuns += MarkdownSourceRun(sourceCursor, absoluteStart, renderedCursor, renderedStart + outStart)
+            }
+            sourceCursor = node.startOffset + end
+            renderedCursor = renderedStart + outEnd
+            sourceRuns += MarkdownSourceRun(absoluteStart, sourceCursor, renderedStart + outStart, renderedCursor, exact = false)
+        }
+        if (sourceCursor < node.endOffset) {
+            sourceRuns += MarkdownSourceRun(sourceCursor, node.endOffset, renderedCursor, renderedStart + decoded.length)
+        }
+        appendTracked(decoded)
+    }
+
     private fun linkAnnotation(url: String) = LinkAnnotation.Url(
         url = url,
         styles = TextLinkStyles(
@@ -431,16 +474,16 @@ internal class MarkdownInlineBuilder(
         ),
     )
 
-    private fun codeSpanText(node: ASTNode): String {
+    private fun codeSpanText(node: ASTNode): Pair<String, Int> {
         val children = node.children
-        if (children.size < 2) return ""
+        if (children.size < 2) return "" to node.startOffset
         val inner = source.substring(children.first().endOffset, children.last().startOffset)
             .replace('\n', ' ')
         // CommonMark：两端各有一个空格且内容不全是空格时各去掉一个，用于包裹反引号。
         return if (inner.length >= 2 && inner.first() == ' ' && inner.last() == ' ' && inner.isNotBlank()) {
-            inner.substring(1, inner.length - 1)
+            inner.substring(1, inner.length - 1) to children.first().endOffset + 1
         } else {
-            inner
+            inner to children.first().endOffset
         }
     }
 
@@ -520,13 +563,16 @@ private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")
  * 处理 CommonMark 反斜杠转义与 HTML 实体。解析器把它们保留在 TEXT 叶子里，
  * 需要渲染前还原；库自带的转换器输出的是 HTML 转义文本，不适合直接显示。
  */
-internal fun decodeMarkdownText(text: String): String {
+internal fun decodeMarkdownText(text: String): String = decodeMarkdownText(text, null)
+
+private fun decodeMarkdownText(text: String, onDecode: ((Int, Int, Int, Int) -> Unit)?): String {
     if ('\\' !in text && '&' !in text) return text
     val out = StringBuilder(text.length)
     var index = 0
     while (index < text.length) {
         val char = text[index]
         if (char == '\\' && index + 1 < text.length && text[index + 1] in ESCAPABLE) {
+            onDecode?.invoke(index, index + 2, out.length, out.length + 1)
             out.append(text[index + 1])
             index += 2
             continue
@@ -535,6 +581,7 @@ internal fun decodeMarkdownText(text: String): String {
             val end = text.indexOf(';', index)
             val decoded = if (end in index + 2..index + 10) decodeEntity(text.substring(index + 1, end)) else null
             if (decoded != null) {
+                onDecode?.invoke(index, end + 1, out.length, out.length + decoded.length)
                 out.append(decoded)
                 index = end + 1
                 continue

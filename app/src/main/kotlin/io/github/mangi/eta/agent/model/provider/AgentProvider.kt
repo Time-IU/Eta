@@ -146,6 +146,11 @@ internal sealed interface ProviderEvent {
         val success: Boolean,
     ) : ProviderEvent
 
+    data class SearchSuggestions(
+        val index: Int,
+        val html: String,
+    ) : ProviderEvent
+
     data class Completed(
         val reason: String?
     ) : ProviderEvent

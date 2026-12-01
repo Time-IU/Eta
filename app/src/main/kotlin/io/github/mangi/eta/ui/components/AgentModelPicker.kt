@@ -61,12 +61,30 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.CouiDialogPlacement
+import com.itos.coui.dialog.Dialog
+import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.menu.CouiMenuDefaults
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
+import com.itos.coui.menu.rememberCouiWindowBackdrop
+import com.itos.coui.theme.CouiTheme
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiChipTabs
+import io.github.mangi.eta.ui.components.coui.CouiSearchBarBox
+import io.github.mangi.eta.ui.components.coui.rememberCouiDialogMaterial
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
@@ -131,6 +149,8 @@ internal fun AgentTopBarChatHeader(
 
     val currentModel = selected?.displayName ?: stringResource(R.string.model_not_selected)
     val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
+    val anchor = rememberCouiMenuAnchor()
     val popupAnchor = rememberGlassPopupAnchor()
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
@@ -139,10 +159,63 @@ internal fun AgentTopBarChatHeader(
     val interactionSource = remember { MutableInteractionSource() }
     val pageBackdrop = LocalGlassPageBackdrop.current
 
+    val menuItems = remember(state.providerGroups, state.selectedModel?.id) {
+        val multipleGroups = state.providerGroups.size > 1
+        state.providerGroups.flatMapIndexed { groupIndex, group ->
+            group.models.mapIndexed { modelIndex, model ->
+                CouiMenuItem(
+                    value = model.id,
+                    text = if (multipleGroups) "${group.providerName} · ${model.displayName}" else model.displayName,
+                    selected = model.id == state.selectedModel?.id,
+                    dividerBefore = multipleGroups && groupIndex > 0 && modelIndex == 0,
+                )
+            }
+        }
+    }
+    val menuStyle = CouiMenuDefaults.style().let { style ->
+        style.copy(itemTextStyle = modelPickerTextStyle(style.itemTextStyle))
+    }
+    val density = LocalDensity.current
+    val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val menuWidth = ModelPopupWidth.coerceAtMost((windowWidth - 32.dp).coerceAtLeast(1.dp))
+    val textMeasurer = rememberTextMeasurer()
+    // COUI alpha11 Menu.kt: 40dp rows, 8dp/12dp horizontal insets and 1.5dp/6.5dp
+    // vertical insets. Its slide-selection coordinates also depend on that fixed height.
+    // Measure the exact style/width without a height constraint. Long names or large/fallback
+    // fonts use the existing searchable, wrapping sheet rather than clipping the native menu.
+    val compactRowsFit = !isCoui || state.modelCount > ModelPopupLimit || with(density) {
+        val contentWidth = menuWidth.roundToPx() - 2 * 8.dp.roundToPx() - 2 * 12.dp.roundToPx()
+        val contentHeight = 40.dp.roundToPx() - 2 * 1.5.dp.roundToPx() - 2 * 6.5.dp.roundToPx()
+        menuItems.all { item ->
+            val layout = textMeasurer.measure(
+                text = item.text,
+                style = menuStyle.itemTextStyle,
+                constraints = Constraints(maxWidth = contentWidth.coerceAtLeast(0)),
+            )
+            modelPickerMenuRowFits(
+                measuredWidthPx = layout.size.width,
+                measuredHeightPx = layout.size.height,
+                contentWidthPx = contentWidth,
+                contentHeightPx = contentHeight,
+                hasVisualOverflow = layout.hasVisualOverflow,
+            )
+        }
+    }
+
+    // A font/window change while the native menu is already open must not leave stale,
+    // now-clipped rows on screen. Keep the same model list, but move to the flexible host.
+    LaunchedEffect(compactRowsFit, enabled) {
+        if (enabled && showPopup && !compactRowsFit) {
+            showPopup = false
+            sheetSession += 1
+            showSheet = true
+        }
+    }
+
     val triggerModelPicker: () -> Unit = {
         if (canTriggerPicker) {
-            if (state.modelCount <= ModelPopupLimit) {
-                showPopup = true
+            if (state.modelCount <= ModelPopupLimit && compactRowsFit) {
+                if (isCoui) anchor.open { showPopup = true } else showPopup = true
             } else {
                 sheetSession += 1
                 showSheet = true
@@ -186,12 +259,18 @@ internal fun AgentTopBarChatHeader(
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 10.dp,
+                            .then(
+                                if (isCoui) Modifier.couiMenuAnchor(anchor)
+                                else Modifier.glassPopupAnchor(
+                                    anchor = popupAnchor,
+                                    cornerRadius = 10.dp,
+                                ),
                             )
                             .clip(RoundedCornerShape(10.dp))
-                            .glassPress(interactionSource, enabled = enabled)
+                            .then(
+                                if (isCoui) Modifier.couiButtonFeedback(isDark, interactionSource, enabled = enabled)
+                                else Modifier.glassPress(interactionSource, enabled = enabled),
+                            )
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -229,12 +308,18 @@ internal fun AgentTopBarChatHeader(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .glassPopupAnchor(
-                            anchor = popupAnchor,
-                            cornerRadius = 12.dp,
+                        .then(
+                            if (isCoui) Modifier.couiMenuAnchor(anchor)
+                            else Modifier.glassPopupAnchor(
+                                anchor = popupAnchor,
+                                cornerRadius = 12.dp,
+                            ),
                         )
                         .clip(RoundedCornerShape(12.dp))
-                        .glassPress(interactionSource, enabled = enabled)
+                        .then(
+                            if (isCoui) Modifier.couiButtonFeedback(isDark, interactionSource, enabled = enabled)
+                            else Modifier.glassPress(interactionSource, enabled = enabled),
+                        )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
@@ -270,7 +355,10 @@ internal fun AgentTopBarChatHeader(
                 val pillShape = GlassShape(20.dp)
                 val capsuleModifier = Modifier
                     .heightIn(min = 40.dp)
-                    .glassPress(interactionSource, enabled = enabled)
+                    .then(
+                        if (isCoui) Modifier.couiButtonFeedback(isDark, interactionSource, enabled = enabled)
+                        else Modifier.glassPress(interactionSource, enabled = enabled),
+                    )
                     .glassPanel(
                         backdrop = pageBackdrop,
                         shape = pillShape,
@@ -291,10 +379,13 @@ internal fun AgentTopBarChatHeader(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .glassPopupAnchor(
-                            anchor = popupAnchor,
-                            cornerRadius = 20.dp,
-                            floating = true,
+                        .then(
+                            if (isCoui) Modifier.couiMenuAnchor(anchor)
+                            else Modifier.glassPopupAnchor(
+                                anchor = popupAnchor,
+                                cornerRadius = 20.dp,
+                                floating = true,
+                            ),
                         )
                         .clickable(
                             interactionSource = interactionSource,
@@ -337,153 +428,192 @@ internal fun AgentTopBarChatHeader(
             }
         }
 
-        val overlayBackdrop = currentGlassOverlayBackdrop() ?: pageBackdrop
-        val select = rememberConfirmedSelection { modelId ->
-            showPopup = false
-            if (modelId != null) onModelSelected(modelId)
-        }
-        val selectedId = select.pending?.let { it.modelId } ?: state.selectedModel?.id
-        val showGroupLabels = state.providerGroups.size > 1
-
-        TopLayer {
-            GlassTransformPopup(
-                show = showPopup,
+        if (isCoui) {
+            Menu(
+                modifier = Modifier.width(menuWidth),
+                style = menuStyle,
+                expanded = showPopup,
                 onDismissRequest = { showPopup = false },
-                anchor = popupAnchor,
-                backdrop = overlayBackdrop,
-                sizing = GlassPopupSizing(
-                    minWidth = ModelPopupWidth,
-                    maxWidth = 300.dp,
-                    maxHeight = 380.dp,
+                items = menuItems,
+                onItemClick = { item ->
+                    showPopup = false
+                    onModelSelected(item.value)
+                },
+                anchor = anchor,
+            )
+
+            val dark = CouiTheme.isDark
+            Dialog(
+                visible = showSheet,
+                onDismissRequest = { showSheet = false },
+                dark = dark,
+                title = stringResource(R.string.model_picker_title),
+                confirmAction = CouiDialogAction(
+                    text = stringResource(R.string.action_close),
+                    onClick = { showSheet = false },
                 ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                anchorContent = {
-                    when {
-                        character != null -> {
-                            val headerTitle = conversationTitle?.takeIf(String::isNotBlank) ?: character.characterName
-                            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
-                                Text(
-                                    text = headerTitle,
-                                    style = MiuixTheme.textStyles.body1.copy(
-                                        fontSize = 15.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ModelSubtitleRow(
-                                    selected = selected,
-                                    modelName = currentModel,
-                                    textColor = subtitleColor,
-                                    chevronColor = chevronColor,
-                                    showChevron = enabled,
-                                )
-                            }
-                        }
-                        !conversationTitle.isNullOrBlank() -> {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                            ) {
-                                Text(
-                                    text = conversationTitle,
-                                    style = MiuixTheme.textStyles.body1.copy(
-                                        fontSize = 15.5.sp,
-                                        lineHeight = 19.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ModelSubtitleRow(
-                                    selected = selected,
-                                    modelName = currentModel,
-                                    textColor = subtitleColor,
-                                    chevronColor = chevronColor,
-                                    showChevron = enabled,
-                                )
-                            }
-                        }
-                        else -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .heightIn(min = 40.dp)
-                                    .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp),
-                            ) {
-                                ModelBrandMark(
-                                    modelId = selected?.modelId,
-                                    sourceType = selected?.providerSourceType,
-                                    size = 15.dp,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = currentModel,
-                                    style = MiuixTheme.textStyles.body2.copy(
-                                        fontSize = 14.sp,
-                                        lineHeight = 18.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 180.dp),
-                                )
-                                if (enabled) {
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = chevronColor,
+                placement = CouiDialogPlacement.Bottom,
+                material = rememberCouiDialogMaterial(dark),
+                backdrop = rememberCouiWindowBackdrop(),
+            ) {
+                key(sheetSession) {
+                    ModelSheetContent(
+                        state = state,
+                        onModelSelected = { modelId ->
+                            showSheet = false
+                            onModelSelected(modelId)
+                        },
+                    )
+                }
+            }
+        } else {
+            val overlayBackdrop = currentGlassOverlayBackdrop() ?: pageBackdrop
+            val select = rememberConfirmedSelection { modelId ->
+                showPopup = false
+                if (modelId != null) onModelSelected(modelId)
+            }
+            val selectedId = select.pending?.let { it.modelId } ?: state.selectedModel?.id
+            val showGroupLabels = state.providerGroups.size > 1
+
+            TopLayer {
+                GlassTransformPopup(
+                    show = showPopup,
+                    onDismissRequest = { showPopup = false },
+                    anchor = popupAnchor,
+                    backdrop = overlayBackdrop,
+                    sizing = GlassPopupSizing(
+                        minWidth = menuWidth,
+                        maxWidth = 300.dp,
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    anchorContent = {
+                        when {
+                            character != null -> {
+                                val headerTitle = conversationTitle?.takeIf(String::isNotBlank) ?: character.characterName
+                                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
+                                    Text(
+                                        text = headerTitle,
+                                        style = MiuixTheme.textStyles.body1.copy(
+                                            fontSize = 15.5.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    ModelSubtitleRow(
+                                        selected = selected,
+                                        modelName = currentModel,
+                                        textColor = subtitleColor,
+                                        chevronColor = chevronColor,
+                                        showChevron = enabled,
                                     )
                                 }
                             }
+                            !conversationTitle.isNullOrBlank() -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = conversationTitle,
+                                        style = MiuixTheme.textStyles.body1.copy(
+                                            fontSize = 15.5.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    ModelSubtitleRow(
+                                        selected = selected,
+                                        modelName = currentModel,
+                                        textColor = subtitleColor,
+                                        chevronColor = chevronColor,
+                                        showChevron = enabled,
+                                    )
+                                }
+                            }
+                            else -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+                                ) {
+                                    ModelBrandMark(
+                                        modelId = selected?.modelId,
+                                        sourceType = selected?.providerSourceType,
+                                        size = 15.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = currentModel,
+                                        style = MiuixTheme.textStyles.body2.copy(
+                                            fontSize = 14.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 180.dp),
+                                    )
+                                    if (enabled) {
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = chevronColor,
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-                },
-            ) {
-                state.providerGroups.forEachIndexed { groupIndex, group ->
-                    if (showGroupLabels && groupIndex > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(
-                                horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-                                vertical = GlassPopupDefaults.DividerPaddingVertical,
-                            ),
-                            thickness = GlassPopupDefaults.DividerThickness,
-                        )
-                    }
-                    group.models.forEach { model ->
-                        GlassModelPopupItem(
-                            model = model,
-                            summary = if (showGroupLabels) group.providerName else null,
-                            selected = model.id == selectedId,
-                            onClick = { select(model.id) },
-                        )
+                    },
+                ) {
+                    state.providerGroups.forEachIndexed { groupIndex, group ->
+                        if (showGroupLabels && groupIndex > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(
+                                    horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                                    vertical = GlassPopupDefaults.DividerPaddingVertical,
+                                ),
+                                thickness = GlassPopupDefaults.DividerThickness,
+                            )
+                        }
+                        group.models.forEach { model ->
+                            GlassModelPopupItem(
+                                model = model,
+                                summary = if (showGroupLabels) group.providerName else null,
+                                selected = model.id == selectedId,
+                                onClick = { select(model.id) },
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        GlassBottomSheet(
-            show = showSheet,
-            backdrop = overlayBackdrop,
-            progressiveBlur = false,
-            title = stringResource(R.string.model_picker_title),
-            onDismissRequest = { showSheet = false },
-            insideMargin = DpSize(0.dp, 0.dp),
-        ) { _ ->
-            key(sheetSession) {
-                ModelSheetContent(
-                    state = state,
-                    onModelSelected = { modelId ->
-                        showSheet = false
-                        onModelSelected(modelId)
-                    },
-                )
+            GlassBottomSheet(
+                show = showSheet,
+                backdrop = overlayBackdrop,
+                progressiveBlur = false,
+                title = stringResource(R.string.model_picker_title),
+                onDismissRequest = { showSheet = false },
+                insideMargin = DpSize(0.dp, 0.dp),
+            ) { _ ->
+                key(sheetSession) {
+                    ModelSheetContent(
+                        state = state,
+                        onModelSelected = { modelId ->
+                            showSheet = false
+                            onModelSelected(modelId)
+                        },
+                    )
+                }
             }
         }
     }
@@ -543,16 +673,12 @@ private fun GlassModelPopupItem(
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (summary != null) {
                 Text(
                     text = summary,
-                    style = MiuixTheme.textStyles.body2,
+                    style = modelPickerTextStyle(MiuixTheme.textStyles.body2),
                     color = summaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -636,10 +762,10 @@ private fun ModelSheetContent(
     onModelSelected: (String) -> Unit,
 ) {
     ModelPickerSheetContent(
-        pickerState = state,
+        state = state,
         selectedModelId = state.selectedModel?.id,
         followOption = null,
-        onSelectModel = { modelId ->
+        onModelSelected = { modelId ->
             if (modelId != null) onModelSelected(modelId)
         },
     )
@@ -647,20 +773,20 @@ private fun ModelSheetContent(
 
 @Composable
 internal fun ModelPickerSheetContent(
-    pickerState: AgentModelPickerUiState,
+    state: AgentModelPickerUiState,
     selectedModelId: String?,
     followOption: ModelPickerFollowOption?,
-    onSelectModel: (String?) -> Unit,
+    onModelSelected: (String?) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var providerFilter by remember { mutableStateOf<String?>(null) }
-    val entries = remember(pickerState.providerGroups, query, providerFilter, followOption) {
+    val entries = remember(state.providerGroups, query, providerFilter, followOption) {
         val followEntries = if (followOption != null && query.isBlank() && providerFilter == null) {
             listOf(ModelSheetEntry.Follow(followOption))
         } else {
             emptyList()
         }
-        val groupEntries = pickerState.filterGroups(query)
+        val groupEntries = state.filterGroups(query)
             .filter { providerFilter == null || it.providerId == providerFilter }
             .flatMap { group ->
                 // 只看一个服务商时，筛选标签已经说明了归属，分组标题只会重复。
@@ -684,56 +810,76 @@ internal fun ModelPickerSheetContent(
     LaunchedEffect(listState) {
         snapshotFlow { query to providerFilter }.drop(1).collect { listState.scrollToItem(0) }
     }
-    val select = rememberConfirmedSelection(onSelectModel)
-    val effectiveSelectedId = select.pending?.let { it.modelId } ?: selectedModelId
-    val isFollowSelected = if (select.pending != null) {
-        select.pending?.modelId == null
-    } else {
-        selectedModelId == null
-    }
+    val select = rememberConfirmedSelection(onModelSelected)
+    val pending = select.pending
+    val effectiveSelectedId = if (pending != null) pending.modelId else selectedModelId
+    val isFollowSelected = effectiveSelectedId == null
     val density = LocalDensity.current
     val sheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.68f
+
+    val isCoui = LocalUiStyle.current == AppearanceUiStyle.COUI
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(sheetHeight)
-            .navigationBarsPadding(),
+            .then(if (isCoui) Modifier else Modifier.navigationBarsPadding()),
     ) {
-        InputField(
-            query = query,
-            onQueryChange = { query = it },
-            onSearch = {},
-            expanded = false,
-            onExpandedChange = {},
-            label = stringResource(R.string.ui_search_model_df5586),
-            color = glassOverlayFieldBackgroundColor(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 4.dp, bottom = 8.dp),
-        )
-        if (pickerState.providerGroups.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp),
-            ) {
-                item(key = "all") {
-                    ChoiceChip(
-                        text = stringResource(R.string.model_picker_filter_all),
-                        selected = providerFilter == null,
-                        onClick = { providerFilter = null },
-                    )
+        if (isCoui) {
+            CouiSearchBarBox(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.ui_search_model_df5586),
+                backgroundColor = Color.Transparent,
+            )
+            if (state.providerGroups.size > 1) {
+                val allLabel = stringResource(R.string.model_picker_filter_all)
+                val tabItems = remember(state.providerGroups, allLabel) {
+                    listOf("" to allLabel) + state.providerGroups.map { it.providerId to it.providerName }
                 }
-                items(pickerState.providerGroups, key = { it.providerId }) { group ->
-                    ChoiceChip(
-                        text = group.providerName,
-                        selected = providerFilter == group.providerId,
-                        onClick = {
-                            providerFilter = if (providerFilter == group.providerId) null else group.providerId
-                        },
-                    )
+                CouiChipTabs(
+                    items = tabItems,
+                    selectedKey = providerFilter.orEmpty(),
+                    onSelectedKeyChange = { key -> providerFilter = key.takeIf { it.isNotEmpty() } },
+                    backgroundColor = Color.Transparent,
+                )
+            }
+        } else {
+            InputField(
+                query = query,
+                onQueryChange = { query = it },
+                onSearch = {},
+                expanded = false,
+                onExpandedChange = {},
+                label = stringResource(R.string.ui_search_model_df5586),
+                color = glassOverlayFieldBackgroundColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 4.dp, bottom = 8.dp),
+            )
+            if (state.providerGroups.size > 1) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp).chatHorizontalScrollRegion(),
+                ) {
+                    item(key = "all") {
+                        ChoiceChip(
+                            text = stringResource(R.string.model_picker_filter_all),
+                            selected = providerFilter == null,
+                            onClick = { providerFilter = null },
+                        )
+                    }
+                    items(state.providerGroups, key = { it.providerId }) { group ->
+                        ChoiceChip(
+                            text = group.providerName,
+                            selected = providerFilter == group.providerId,
+                            onClick = {
+                                providerFilter = if (providerFilter == group.providerId) null else group.providerId
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -759,7 +905,7 @@ internal fun ModelPickerSheetContent(
             }
             items(entries, key = ModelSheetEntry::key, contentType = { it::class }) { entry ->
                 when (entry) {
-                    is ModelSheetEntry.Follow -> ModelPickerOptionRow(
+                    is ModelSheetEntry.Follow -> ModelPickerRow(
                         title = entry.option.title,
                         subtitle = entry.option.subtitle,
                         modelId = entry.option.modelId,
@@ -768,7 +914,7 @@ internal fun ModelPickerSheetContent(
                         onClick = { select(null) },
                     )
                     is ModelSheetEntry.Header -> ModelProviderLabel(entry.name)
-                    is ModelSheetEntry.Option -> ModelPickerOptionRow(
+                    is ModelSheetEntry.Option -> ModelPickerRow(
                         title = entry.model.displayName,
                         subtitle = entry.model.modelId.takeIf {
                             !it.equals(entry.model.displayName, ignoreCase = true)
@@ -824,10 +970,11 @@ private fun rememberConfirmedSelection(onConfirm: (String?) -> Unit): ConfirmedS
 private fun ModelProviderLabel(name: String, horizontalPadding: Dp = 24.dp) {
     Text(
         text = name,
-        style = MiuixTheme.textStyles.footnote1,
+        style = modelPickerTextStyle(
+            if (LocalUiStyle.current == AppearanceUiStyle.COUI) CouiTheme.typography.label
+            else MiuixTheme.textStyles.footnote1,
+        ),
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
@@ -836,7 +983,7 @@ private fun ModelProviderLabel(name: String, horizontalPadding: Dp = 24.dp) {
 }
 
 @Composable
-private fun ModelPickerOptionRow(
+private fun ModelPickerRow(
     title: String,
     subtitle: String?,
     modelId: String?,
@@ -877,20 +1024,19 @@ private fun ModelPickerOptionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MiuixTheme.textStyles.body1,
+                style = modelPickerTextStyle(
+                    if (LocalUiStyle.current == AppearanceUiStyle.COUI) CouiTheme.typography.menuItem
+                    else MiuixTheme.textStyles.body1,
+                ),
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = subtitle,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = modelPickerTextStyle(MiuixTheme.textStyles.footnote2),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -945,3 +1091,38 @@ private val ModelPopupWidth = 248.dp
 private const val ModelPopupLimit = 8
 
 private const val SelectionConfirmMs = 140L
+
+/** Compact input entry reuses the custom dual-style searchable sheet and natural-height rows. */
+@Composable
+internal fun AgentModelPickerButton(
+    state: AgentModelPickerUiState,
+    isStreaming: Boolean,
+    popupAnchorTopPx: Int,
+    popupMaxHeight: Dp,
+    onModelSelected: (String) -> Unit,
+) {
+    val switchDescription = stringResource(R.string.model_switch_current,
+        state.selectedModel?.displayName ?: stringResource(R.string.model_not_selected))
+    var visible by remember { mutableStateOf(false) }
+    val enabled = !isStreaming && !state.isChanging && state.providerGroups.isNotEmpty()
+    LaunchedEffect(enabled) { if (!enabled) visible = false }
+    top.yukonga.miuix.kmp.basic.IconButton(onClick = { visible = true }, enabled = enabled, minWidth = 34.dp, minHeight = 34.dp) {
+        Text("✦", modifier = Modifier.semantics { contentDescription = switchDescription })
+    }
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        val dark = CouiTheme.isDark
+        Dialog(visible = visible, onDismissRequest = { visible = false }, dark = dark,
+            title = stringResource(R.string.model_picker_title),
+            confirmAction = CouiDialogAction(text = stringResource(R.string.action_close), onClick = { visible = false }),
+            placement = CouiDialogPlacement.Bottom, material = rememberCouiDialogMaterial(dark), backdrop = rememberCouiWindowBackdrop()) {
+            if (visible) ModelSheetContent(state, onModelSelected = { visible = false; onModelSelected(it) })
+        }
+    } else {
+        GlassBottomSheet(show = visible, title = stringResource(R.string.model_picker_title),
+            backdrop = currentGlassOverlayBackdrop() ?: LocalGlassPageBackdrop.current,
+            progressiveBlur = false, onDismissRequest = { visible = false },
+            insideMargin = DpSize(0.dp, 0.dp)) { _ ->
+            if (visible) ModelSheetContent(state, onModelSelected = { visible = false; onModelSelected(it) })
+        }
+    }
+}

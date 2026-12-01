@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import java.io.Closeable
@@ -25,6 +26,8 @@ internal class SpeechAudioLease(
     private val interrupt: () -> Unit,
 ) : Closeable {
     private val manager = context.getSystemService(AudioManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private var wakeLock: PowerManager.WakeLock? = null
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -33,7 +36,11 @@ internal class SpeechAudioLease(
     private var registered = false
     private var focused = false
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { if (current === this@SpeechAudioLease) interrupt() }
+        override fun onReceive(context: Context, intent: Intent) {
+            // Recording retains its explicit interrupt policy; playback may opt into continuation.
+            if (intent.action == Intent.ACTION_SCREEN_OFF && !interruptOnScreenOff) return
+            if (current === this@SpeechAudioLease) interrupt()
+        }
     }
 
     fun acquire(playback: Boolean, beforeFocus: () -> Unit = {}) {
@@ -45,6 +52,13 @@ internal class SpeechAudioLease(
                 if (interruptOnScreenOff) addAction(Intent.ACTION_SCREEN_OFF)
             }, Context.RECEIVER_NOT_EXPORTED)
             registered = true
+            // 熄屏后网络合成与播放仍要跑：短时持一把 partial wakelock，超时自释避免漏电。
+            if (wakeLock == null) {
+                wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eta:speech").apply {
+                    setReferenceCounted(false)
+                    runCatching { acquire(WAKE_LOCK_TIMEOUT_MS) }
+                }
+            }
             if (playback) requestPlaybackFocus(beforeFocus)
         } catch (error: RuntimeException) {
             close()
@@ -65,6 +79,8 @@ internal class SpeechAudioLease(
     }
 
     override fun close() {
+        wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
+        wakeLock = null
         if (registered) context.unregisterReceiver(receiver)
         registered = false
         if (focused) manager.abandonAudioFocusRequest(focus)
@@ -72,5 +88,8 @@ internal class SpeechAudioLease(
         if (current === this) current = null
     }
 
-    private companion object { var current: SpeechAudioLease? = null }
+    private companion object {
+        var current: SpeechAudioLease? = null
+        const val WAKE_LOCK_TIMEOUT_MS = 30L * 60L * 1000L
+    }
 }

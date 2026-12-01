@@ -28,8 +28,9 @@ import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -56,6 +57,21 @@ internal fun ProviderConnectionFields(
     var apiKeyVisible by remember(provider.id) { mutableStateOf(false) }
     val oauth = ProviderAuthModes.isOAuth(draft.authMode)
     val accountMode = providerAccountAuthMode(provider)
+    val usesHttpEndpoint = !oauth && !ProviderAuthModes.isBorrowedVendor(draft.authMode)
+    val baseUrlError = draft.baseUrl.trim().takeIf { usesHttpEndpoint && it.isNotEmpty() }?.let { url ->
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
+            stringResource(R.string.page_base_url_must_be_a_valid_http_s_address_0e7d58)
+        } else {
+            null
+        }
+    }
+    val apiKeyError = when {
+        !usesHttpEndpoint || draft.apiKey.isBlank() -> null
+        draft.apiKey.any { it.isWhitespace() } -> stringResource(R.string.provider_api_key_contains_whitespace_warning)
+        draft.apiKey.length < 8 -> stringResource(R.string.provider_api_key_too_short_warning)
+        else -> null
+    }
     val isGeminiVertex = provider is GeminiProviderSetting &&
         GeminiEndpointMode.normalize(draft.endpointMode) == GeminiEndpointMode.VERTEX_AI
     val showWebSearchSwitch =
@@ -206,4 +222,12 @@ internal fun ProviderConnectionFields(
             onCheckedChange = { onDraftChange(draft.copy(hostedWebSearchEnabled = it)) },
         )
     }
+    if (!oauth && (baseUrlError != null || apiKeyError != null)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            listOfNotNull(baseUrlError, apiKeyError).forEach { warning ->
+                Text(text = warning, color = io.github.mangi.eta.ui.components.StatusWarning)
+            }
+        }
+    }
+
 }

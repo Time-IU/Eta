@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.state
 
 import android.os.SystemClock
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsBudget
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -57,7 +58,9 @@ internal class AgentRunMessageProjector(
                 )
             AgentEvent.AssistantBlockKind.TOOL_CALL -> messages
         }
+        is AgentEvent.SearchSuggestions -> attachSearchSuggestions(runId, event, messages)
         is AgentEvent.UsageReceived -> attachUsage(runId, event.round, event.usage.toUi(), messages)
+        is AgentEvent.HistoryTrimmed -> messages
         is AgentEvent.ToolStarted ->
             startTool(runId, event, finalizeTextRound(runId, event.round, finalizeThinkingRound(runId, event.round, messages)))
         is AgentEvent.ToolFinished -> finishTool(runId, event, messages)
@@ -93,6 +96,26 @@ internal class AgentRunMessageProjector(
         is AgentEvent.ToolImagesAttached,
         is AgentEvent.RoundStarted,
         -> messages
+    }
+
+    private fun attachSearchSuggestions(
+        runId: String,
+        event: AgentEvent.SearchSuggestions,
+        messages: List<AgentChatMessageUi>,
+    ): List<AgentChatMessageUi> {
+        val targetId = assistantMessageId(runId, event.round, event.index)
+        val target = messages.filterIsInstance<AgentMessageUi>().firstOrNull { it.id == targetId } ?: return messages
+        if (event.html in target.searchSuggestionsHtml) return messages
+        val budget = SearchSuggestionsBudget()
+        messages.filterIsInstance<AgentMessageUi>()
+            .filter { isAssistantMessageForRound(it.id, runId, event.round) }
+            .forEachIndexed { ordinal, message ->
+                message.searchSuggestionsHtml.forEach { budget.accept(event.round, ordinal, it) }
+            }
+        if (!budget.accept(event.round, messages.size, event.html)) return messages
+        return messages.map { message ->
+            if (message === target) target.copy(searchSuggestionsHtml = target.searchSuggestionsHtml + event.html) else message
+        }
     }
 
     /**
@@ -236,6 +259,8 @@ internal class AgentRunMessageProjector(
             content = delta,
             isStreaming = true,
             renderMarkdown = false,
+            // 一条回复的时间按首个增量落下的时刻记，流式续写不再刷新。
+            createdAt = System.currentTimeMillis(),
         )
     }
 
@@ -852,4 +877,11 @@ internal fun AgentTokenUsage.toUi(): TokenUsageUi =
         ttftSteps = ttftSteps,
         decodeMs = decodeMs,
         decodeTokens = decodeTokens,
+        requestDurationMs = requestDurationMs,
+        systemPromptTokens = systemPromptTokens,
+        toolDefinitionTokens = toolDefinitionTokens,
+        conversationTokens = conversationTokens,
+        firstTokenMs = firstTokenMs,
+        toolDurationMs = toolDurationMs,
+        requestCount = requestCount,
     )

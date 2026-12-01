@@ -26,9 +26,9 @@ internal fun OptionalModelPickerContent(
         )
     }
     ModelPickerSheetContent(
-        pickerState = pickerState,
+        state = pickerState,
         selectedModelId = selectedSecondaryModelId,
         followOption = followOption,
-        onSelectModel = onSelectModel,
+        onModelSelected = onSelectModel,
     )
 }

@@ -117,9 +117,9 @@ class GeminiRuntimeIntegrationTest {
 
     @Test
     fun searchReplacesLocalToolOnlyForSupportedModel() {
-        for (model in listOf("gemini-3.8-flash", "gemini-unknown")) {
-            val configured = config.copy(model = model, hostedWebSearchEnabled = true)
-            val expected = model == "gemini-3.8-flash"
+        for (model in listOf("gemini-3.8-flash", "gemini-unknown")) for (presentation in listOf(false, true)) {
+            val configured = config.copy(model = model, hostedWebSearchEnabled = true, supportsSearchSuggestions = presentation)
+            val expected = presentation && model == "gemini-3.8-flash"
             AgentModelClient.complete(configured, "查询", AgentModelClient.ToolExecutor { error("不应执行") },
                 provider = provider { request, _ ->
                     val names = (0 until request.tools.length()).map {

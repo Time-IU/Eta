@@ -53,6 +53,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -61,9 +62,9 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -251,6 +252,7 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "enable_card") {
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -267,6 +269,7 @@ internal fun ImageGenSettingsScreen(
         item(key = "backend_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_service))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -336,6 +339,7 @@ internal fun ImageGenSettingsScreen(
         item(key = "connection_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_connection))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -489,6 +493,7 @@ internal fun ImageGenSettingsScreen(
         item(key = "defaults_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_defaults))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -585,6 +590,7 @@ internal fun ImageGenSettingsScreen(
         item(key = "gallery_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_local_images))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)

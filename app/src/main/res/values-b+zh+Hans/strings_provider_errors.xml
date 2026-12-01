@@ -65,4 +65,6 @@
     <string name="provider_param_field">字段 %1$s</string>
     <string name="provider_param_custom_field">&lt;自定义字段&gt;</string>
     <string name="provider_param_separator">；</string>
+    <string name="provider_api_key_contains_whitespace_warning">API Key 含有空格或换行，请检查是否复制正确。</string>
+    <string name="provider_api_key_too_short_warning">API Key 可能过短，请检查是否复制完整。</string>
 </resources>

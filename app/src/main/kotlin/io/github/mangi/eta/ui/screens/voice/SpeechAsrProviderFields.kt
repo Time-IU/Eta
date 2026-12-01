@@ -6,7 +6,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.MimoAsrLanguage
 import io.github.mangi.eta.data.model.SpeechCredentialField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
 
 @Composable
 internal fun MimoAsrConnectionSection(store: SpeechSettingsStore) {

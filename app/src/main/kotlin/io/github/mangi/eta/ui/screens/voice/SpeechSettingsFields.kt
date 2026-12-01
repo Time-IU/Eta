@@ -21,6 +21,7 @@ import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -37,12 +38,15 @@ internal fun AsrProvider.label(): String = stringResource(
         AsrProvider.DOUBAO -> R.string.speech_asr_doubao
         AsrProvider.MIMO -> R.string.speech_asr_mimo
         AsrProvider.DEEPSEEK -> R.string.speech_asr_deepseek
+        AsrProvider.SYSTEM -> R.string.speech_asr_system
+        AsrProvider.LOCAL, AsrProvider.QWEN3_LOCAL, AsrProvider.SHERPA_NCNN -> R.string.speech_asr_local
     },
 )
 
 @Composable
 internal fun TtsProvider.label(): String = stringResource(
     when (this) {
+        TtsProvider.SYSTEM -> R.string.speech_tts_system
         TtsProvider.NONE -> R.string.speech_tts_none
         TtsProvider.QWEN -> R.string.speech_tts_qwen
         TtsProvider.DOUBAO -> R.string.speech_tts_doubao
@@ -62,6 +66,7 @@ internal fun SpeechGroupCard(
         SmallTitle(title)
     }
     Card(
+        colors = settingsCardColors(),
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),

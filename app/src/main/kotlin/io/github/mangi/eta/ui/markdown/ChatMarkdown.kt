@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.markdown
 
+import io.github.mangi.eta.ui.components.ChatBodySearchHit
+import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
@@ -30,6 +32,13 @@ internal fun StaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     parsed: MarkdownDocument? = null,
+    /** 朗读到哪儿亮到哪儿：源码偏移区间，null 表示不高亮。 */
+    highlight: IntRange? = null,
+    /** 任务列表勾选回写；null 表示只读。 */
+    onTaskToggle: ((Int) -> Unit)? = null,
+    /** 代码块折行自适应（预览页用），默认保持不折行。 */
+    codeWrap: Boolean = false,
+    searchHit: ChatBodySearchHit? = null,
 ) {
     val style = rememberMarkdownStyle(tone)
     val reusable = parsed?.takeIf { it.inlineStyle == style.inline }
@@ -43,9 +52,18 @@ internal fun StaticMarkdown(
     }.value
     if (document == null) {
         // 解析完成前以同字号原文占位，高度与最终排版接近，避免列表越界绘制。
-        Text(text = content, style = style.body, modifier = modifier)
+        val sentence = rememberMessageSentenceBinding()
+        Text(text = content, style = style.body, modifier = modifier.then(sentence.modifier), onTextLayout = sentence.onTextLayout)
     } else {
-        MarkdownContent(document = document, style = style, modifier = modifier)
+        MarkdownContent(
+            document = document,
+            style = style,
+            modifier = modifier,
+            highlight = highlight,
+            searchHit = searchHit,
+            onTaskToggle = onTaskToggle,
+            codeWrap = codeWrap,
+        )
     }
 }
 
@@ -95,6 +113,7 @@ internal fun StreamingMarkdown(
     isStreaming: Boolean,
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
+    searchHit: ChatBodySearchHit? = null,
     onRevealCompleteChange: (Boolean) -> Unit = {},
 ) {
     val style = rememberMarkdownStyle(tone)
@@ -151,6 +170,7 @@ internal fun StreamingMarkdown(
     MarkdownContent(
         document = parsed.document,
         style = style,
+        searchHit = searchHit?.takeIf { it.sourceRange.last < parsed.originalSource.length },
         reveal = reveal,
         modifier = modifier.onGloballyPositioned {
             // 恢复基线对应的文档真正排版后才开放增量动画，解析耗时不受帧数限制。

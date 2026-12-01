@@ -85,6 +85,8 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "file_search", "file_search_call", "文件搜索", "檔案搜尋", "File search" -> Icons.AutoMirrored.Rounded.ManageSearch
     "code_interpreter", "code_interpreter_call", "代码执行", "程式碼執行", "Code execution", "Code interpreter" -> Icons.Rounded.Terminal
     "computer", "computer_call", "计算机操作", "電腦操作", "Computer use" -> Icons.Rounded.Computer
+    "virtual_screen" -> Icons.Rounded.ScreenshotMonitor
+    "tasks_triggers", "tasks_list", "tasks_create", "tasks_update", "tasks_delete", "tasks_run", "tasks_cancel", "tasks_history" -> Icons.Rounded.Schedule
     "image_generation", "image_generation_call", "generate_image", "图像生成", "影像生成", "圖片生成", "Image generation" -> Icons.Rounded.Image
     "mcp_call", "MCP 工具", "MCP tool" -> Icons.Rounded.Extension
     "memory_get", "memory_write", "character_memory_get", "character_memory_write" ->

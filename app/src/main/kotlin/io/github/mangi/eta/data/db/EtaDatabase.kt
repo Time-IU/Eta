@@ -7,10 +7,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 
+internal const val ETA_DB_SCHEMA_VERSION = 33
+
 @Database(
     entities = [
         AgentTextChunkEntity::class,
         ConversationEntity::class,
+        ConversationCategoryEntity::class,
         ConversationContextCheckpointEntity::class,
         ConversationMessageEntity::class,
         ConversationStateEntity::class,
@@ -25,10 +28,13 @@ import androidx.room.migration.Migration
         McpServerEntity::class,
         CharacterEntity::class,
         UserPersonaEntity::class,
+        AgentTaskEntity::class,
+        AgentTaskRunEntity::class,
+        TokenUsageRecordEntity::class,
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
     ],
-    version = 31,
+    version = ETA_DB_SCHEMA_VERSION,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -38,6 +44,8 @@ internal abstract class EtaDatabase : RoomDatabase() {
     abstract fun skillDao(): SkillDao
     abstract fun mcpServerDao(): McpServerDao
     abstract fun characterDao(): CharacterDao
+    abstract fun agentTaskDao(): AgentTaskDao
+    abstract fun tokenUsageDao(): TokenUsageDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
 
     companion object {
@@ -46,46 +54,46 @@ internal abstract class EtaDatabase : RoomDatabase() {
 
         fun get(context: Context): EtaDatabase =
             instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    EtaDatabase::class.java,
-                    "eta.db",
-                )
-                    .addMigrations(
-                        MIGRATION_6_7,
-                        MIGRATION_7_8,
-                        MIGRATION_8_9,
-                        MIGRATION_9_10,
-                        MIGRATION_10_11,
-                        MIGRATION_11_12,
-                        MIGRATION_12_13,
-                        MIGRATION_13_14,
-                        MIGRATION_14_15,
-                        MIGRATION_15_16,
-                        MIGRATION_16_17,
-                        MIGRATION_17_18,
-                        MIGRATION_18_19,
-                        MIGRATION_19_20,
-                        MIGRATION_20_21,
-                        MIGRATION_21_22,
-                        MIGRATION_22_23,
-                        MIGRATION_23_24,
-                        MIGRATION_24_25,
-                        MIGRATION_25_26,
-                        MIGRATION_26_27,
-                        MIGRATION_27_28,
-                        MIGRATION_28_29,
-                        MIGRATION_29_30,
-                        MIGRATION_30_31,
-                    )
-                    .addCallback(object : Callback() {
-                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
-                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
-                    })
-                    .fallbackToDestructiveMigration(dropAllTables = true)
-                    .build()
-                    .also { instance = it }
+                instance ?: openDatabase(context, "eta.db").also { instance = it }
             }
+
+        @VisibleForTesting
+        internal fun openDatabase(context: Context, name: String): EtaDatabase =
+            Room.databaseBuilder(context.applicationContext, EtaDatabase::class.java, name)
+                .addMigrations(
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10,
+                    MIGRATION_10_11,
+                    MIGRATION_11_12,
+                    MIGRATION_12_13,
+                    MIGRATION_13_14,
+                    MIGRATION_14_15,
+                    MIGRATION_15_16,
+                    MIGRATION_16_17,
+                    MIGRATION_17_18,
+                    MIGRATION_18_19,
+                    MIGRATION_19_20,
+                    MIGRATION_20_21,
+                    MIGRATION_21_22,
+                    MIGRATION_22_23,
+                    MIGRATION_23_24,
+                    MIGRATION_24_25,
+                    MIGRATION_25_26,
+                    MIGRATION_26_27,
+                    MIGRATION_27_28,
+                    MIGRATION_28_29,
+                    MIGRATION_29_30,
+                    MIGRATION_30_31,
+                    MIGRATION_31_32,
+                    MIGRATION_32_33,
+                )
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
+                    override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
+                })
+                .build()
 
         @VisibleForTesting
         internal fun closeForTests() {
@@ -152,12 +160,56 @@ internal abstract class EtaDatabase : RoomDatabase() {
             database.execSQL("ALTER TABLE mcp_servers ADD COLUMN tools_truncation_reason TEXT")
         }
 
+        /**
+         * v27 is the last shared schema. After it, the custom parent added categories,
+         * agent tasks and usage, while upstream added Vertex settings and scheduled tasks.
+         * The same version number can describe either layout.
+         */
         internal val MIGRATION_27_28 = Migration(27, 28) { database ->
-            database.execSQL("ALTER TABLE model_providers ADD COLUMN vertex_project TEXT NOT NULL DEFAULT ''")
-            database.execSQL("ALTER TABLE model_providers ADD COLUMN vertex_location TEXT NOT NULL DEFAULT 'global'")
+            ensureCustomTables(database)
+        }
+
+        private fun ensureCustomTables(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            createAgentTaskTables(database)
+            database.execSQL("CREATE TABLE IF NOT EXISTS conversation_categories (id TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(id))")
+            addColumnIfMissing(database, "conversations", "category_id", "TEXT")
+            addColumnIfMissing(database, "conversations", "last_model_usage_json", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(database, "conversations", "parent_conversation_id", "TEXT")
+            addColumnIfMissing(database, "conversations", "parent_message_id", "TEXT")
+            if (addColumnIfMissing(database, "conversations", "branch_root_id", "TEXT")) {
+                database.execSQL("UPDATE conversations SET branch_root_id = id WHERE branch_root_id IS NULL")
+            }
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_conversations_branch_root_id ON conversations(branch_root_id)")
+            addColumnIfMissing(database, "conversation_messages", "request_duration_ms", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "system_prompt_tokens", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "tool_definition_tokens", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "conversation_tokens", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "first_token_ms", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "tool_duration_ms", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "request_count", "INTEGER")
+            addColumnIfMissing(database, "conversation_messages", "created_at", "INTEGER NOT NULL DEFAULT 0")
+            database.execSQL("CREATE TABLE IF NOT EXISTS token_usage_records (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, conversation_id TEXT, model_id TEXT, created_at INTEGER NOT NULL, kind TEXT NOT NULL, context_tokens INTEGER, input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cached_tokens INTEGER, duration_ms INTEGER)")
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_token_usage_records_created_at ON token_usage_records(created_at)")
+        }
+
+        private fun createAgentTaskTables(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS agent_tasks (" +
+                "id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, prompt TEXT NOT NULL, triggerJson TEXT NOT NULL, " +
+                "enabled INTEGER NOT NULL, nextRunAt INTEGER, cooldownSeconds INTEGER NOT NULL, maxRuns INTEGER NOT NULL, " +
+                "runCount INTEGER NOT NULL, lastStartedAt INTEGER, lastStatus TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+            database.execSQL("CREATE TABLE IF NOT EXISTS agent_task_runs (" +
+                "id TEXT NOT NULL PRIMARY KEY, taskId TEXT NOT NULL, fireKey TEXT NOT NULL, status TEXT NOT NULL, " +
+                "eventJson TEXT NOT NULL, queuedAt INTEGER NOT NULL, startedAt INTEGER, finishedAt INTEGER, resultPreview TEXT NOT NULL)")
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_agent_task_runs_taskId_fireKey ON agent_task_runs(taskId,fireKey)")
         }
 
         internal val MIGRATION_28_29 = Migration(28, 29) { database ->
+            addColumnIfMissing(database, "model_providers", "vertex_project", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(database, "model_providers", "vertex_location", "TEXT NOT NULL DEFAULT 'global'")
+        }
+
+        // Version 29 has two historical layouts. Preserve both; never recreate eta.db.
+        private fun createScheduledTaskTables(database: androidx.sqlite.db.SupportSQLiteDatabase) {
             database.execSQL(
                 "CREATE TABLE IF NOT EXISTS scheduled_tasks (" +
                     "id TEXT NOT NULL PRIMARY KEY, " +
@@ -217,15 +269,44 @@ internal abstract class EtaDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_29_30 = Migration(29, 30) { database ->
-            database.execSQL(
-                "ALTER TABLE scheduled_tasks ADD COLUMN show_running_notification INTEGER NOT NULL DEFAULT 0"
-            )
+            createScheduledTaskTables(database)
+            addColumnIfMissing(database, "scheduled_tasks", "show_running_notification", "INTEGER NOT NULL DEFAULT 0")
         }
 
         internal val MIGRATION_30_31 = Migration(30, 31) { database ->
-            database.execSQL(
-                "ALTER TABLE conversation_messages ADD COLUMN sources_json TEXT NOT NULL DEFAULT '[]'"
-            )
+            addColumnIfMissing(database, "conversation_messages", "sources_json", "TEXT NOT NULL DEFAULT '[]'")
+        }
+
+        // v31 can be upstream (without the custom tables) or the result of migrating
+        // the custom v29 parent through v30/v31. Preserve already populated fields.
+        internal val MIGRATION_32_33 = Migration(32, 33) { database ->
+            database.execSQL("ALTER TABLE token_usage_records ADD COLUMN provider_id TEXT")
+            database.execSQL("ALTER TABLE token_usage_records ADD COLUMN provider_title TEXT")
+            database.execSQL("ALTER TABLE token_usage_records ADD COLUMN api_base_url TEXT")
+            database.execSQL("ALTER TABLE token_usage_records ADD COLUMN request_model TEXT")
+            database.execSQL("ALTER TABLE token_usage_records ADD COLUMN model_title TEXT")
+        }
+
+        internal val MIGRATION_31_32 = Migration(31, 32) { database ->
+            ensureCustomTables(database)
+        }
+
+        private fun addColumnIfMissing(
+            database: androidx.sqlite.db.SupportSQLiteDatabase,
+            table: String,
+            column: String,
+            definition: String,
+        ): Boolean {
+            // All identifiers and definitions are compile-time migration constants.
+            val exists = database.query("PRAGMA table_info($table)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                var found = false
+                while (cursor.moveToNext() && !found) found = cursor.getString(nameIndex) == column
+                found
+            }
+            if (exists) return false
+            database.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+            return true
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

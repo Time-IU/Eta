@@ -36,6 +36,19 @@ class CanvasRoutingPolicyTest {
     }
 
     @Test
+    fun explicitVirtualLeavesForegroundAppConflictToTheOwnedSession() {
+        val plan = CanvasRoutingPolicy.decideLaunchPlan(
+            virtualDisplayEnabled = true,
+            backendAvailable = true,
+            requested = RequestedDisplay.VIRTUAL,
+            targetPackage = "example.foreground",
+            foregroundPackageOnMainDisplay = "example.foreground",
+        )
+        assertEquals(CanvasTarget.VIRTUAL_DISPLAY, plan.target)
+        assertEquals("requested_virtual", plan.reason)
+    }
+
+    @Test
     fun systemUiAndEtaOwnPackageAlwaysStayOnMainDisplay() {
         listOf(
             "io.github.mangi.eta",

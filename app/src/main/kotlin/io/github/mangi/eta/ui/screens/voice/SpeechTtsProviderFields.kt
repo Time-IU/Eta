@@ -9,8 +9,8 @@ import io.github.mangi.eta.data.model.SpeechCredentialField
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 
 @Composable
 internal fun GeminiConnectionSection(store: SpeechSettingsStore) {
@@ -146,6 +146,6 @@ internal fun SpeechDeliveryFields(store: SpeechSettingsStore) {
                 onCheckedChange = onToggle,
             )
         }
-        TtsProvider.NONE, TtsProvider.QWEN, TtsProvider.DOUBAO -> Unit
+        TtsProvider.SYSTEM, TtsProvider.NONE, TtsProvider.QWEN, TtsProvider.DOUBAO -> Unit
     }
 }

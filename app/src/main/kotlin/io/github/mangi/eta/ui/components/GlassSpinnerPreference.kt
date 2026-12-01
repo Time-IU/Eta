@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalTopLayer
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
@@ -35,7 +35,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
@@ -63,9 +62,11 @@ internal fun GlassSpinnerPreference(
     summaryColor: BasicComponentColors = BasicComponentDefaults.summaryColor(),
     startAction: @Composable (() -> Unit)? = null,
     bottomAction: (@Composable () -> Unit)? = null,
-    insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
-    sizing: GlassPopupSizing = GlassPopupSizing(),
+    insideMargin: PaddingValues = settingsRowPadding(),
+    sizing: GlassPopupSizing = compactGlassMenuSizing(),
     visuals: GlassPopupVisuals = GlassPopupDefaults.visuals(),
+    renderInRootScaffold: Boolean = true,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val mounted = remember { mutableStateOf(false) }
@@ -74,9 +75,16 @@ internal fun GlassSpinnerPreference(
     val actualEnabled = enabled && items.isNotEmpty()
     val hapticFeedback = LocalHapticFeedback.current
     val currentOnSelected by rememberUpdatedState(onSelectedIndexChange)
+    val currentOnExpanded by rememberUpdatedState(onExpandedChange)
+    val setExpanded: (Boolean) -> Unit = { next ->
+        if (next != expanded) {
+            expanded = next
+            currentOnExpanded?.invoke(next)
+        }
+    }
 
     LaunchedEffect(actualEnabled) {
-        if (!actualEnabled) expanded = false
+        if (!actualEnabled) setExpanded(false)
     }
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -123,7 +131,7 @@ internal fun GlassSpinnerPreference(
         bottomAction = bottomAction,
         insideMargin = insideMargin,
         onClick = {
-            expanded = !expanded
+            setExpanded(!expanded)
             if (expanded) hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
         },
         role = Role.DropdownList,
@@ -134,22 +142,23 @@ internal fun GlassSpinnerPreference(
     val popupBody: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         GlassDropdownPopup(
             show = expanded && actualEnabled,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { setExpanded(false) },
             anchorBounds = rowBounds,
             backdrop = backdrop,
             anchor = anchor,
             sizing = sizing,
+            contentPadding = CompactGlassMenuContentPadding,
             visuals = visuals,
         ) {
             items.forEachIndexed { index, item ->
-                GlassPopupItem(
+                CompactGlassMenuItem(
                     text = item.text,
                     summary = item.summary,
                     enabled = item.enabled,
                     selected = selectedIndex == index,
                     onClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                        expanded = false
+                        setExpanded(false)
                         currentOnSelected(index)
                     },
                 )
@@ -166,7 +175,7 @@ internal fun GlassSpinnerPreference(
             enableBackHandler = false,
             enterTransition = EnterTransition.None,
             exitTransition = ExitTransition.None,
-            renderInRootScaffold = true,
+            renderInRootScaffold = renderInRootScaffold,
         ) {
             Box(modifier = Modifier.fillMaxSize(), content = popupBody)
         }

@@ -8,10 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 长列表保持逐项组合，仅对分组首尾绘制分组卡片标准圆角，避免将大量动态行塞入单个容器。 */
 @Composable
@@ -19,22 +19,22 @@ internal fun PreferenceGroupItem(
     isFirst: Boolean,
     isLast: Boolean,
     modifier: Modifier = Modifier,
+    colors: CardColors = CardDefaults.defaultColors(),
     content: @Composable () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     val radius = CardDefaults.CornerRadius
     val surface = if (isFirst || isLast) {
         Modifier.squircleSurface(
-            color = colors.surfaceContainer,
+            color = colors.color,
             topStart = if (isFirst) radius else 0.dp,
             topEnd = if (isFirst) radius else 0.dp,
             bottomStart = if (isLast) radius else 0.dp,
             bottomEnd = if (isLast) radius else 0.dp,
         )
     } else {
-        Modifier.background(colors.surfaceContainer)
+        Modifier.background(colors.color)
     }
-    CompositionLocalProvider(LocalContentColor provides colors.onSurfaceContainer) {
+    CompositionLocalProvider(LocalContentColor provides colors.contentColor) {
         Column(
             modifier = modifier
                 .fillMaxWidth()

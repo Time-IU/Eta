@@ -1,6 +1,10 @@
 package io.github.mangi.eta.agent.voice.asr
 
 import android.app.Application
+import android.os.Bundle
+import android.speech.SpeechRecognizer
+import org.robolectric.shadows.ShadowSpeechRecognizer
+import java.time.Duration
 import android.os.Looper
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.SpeechCredentials
@@ -16,7 +20,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -24,7 +28,7 @@ import io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase
 import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
 import io.github.mangi.eta.agent.voice.audio.SpeechAudioLease
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class SpeechLifecycleTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,7 +71,7 @@ class SpeechLifecycleTest {
 
     private fun start(
         target: SpeechInputController = controller,
-        settings: SpeechSettings = SpeechSettings(),
+        settings: SpeechSettings = SpeechSettings(asr = AsrProvider.QWEN_REALTIME),
         holdToTalk: Boolean = false,
     ): FakeStreamSession {
         target.start(
@@ -106,6 +110,25 @@ class SpeechLifecycleTest {
         current.complete("新结果")
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("新结果"), results)
+    }
+
+    @Test fun staleEndpointCannotFinishNewGenerationAndDuplicateEndpointDeliversOnce() {
+        val overlay = createController(automaticEndpoint = true)
+        try {
+            val old = start(overlay)
+            val lateEndpoint = old.endpointCallback
+            overlay.cancel()
+            val current = start(overlay)
+            lateEndpoint()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(current.finished)
+            current.endpointCallback()
+            current.endpointCallback()
+            overlay.finish()
+            current.complete("唯一结果")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("唯一结果"), results)
+        } finally { overlay.cancel() }
     }
 
     @Test fun closingOwnerReleasesRecognition() {
@@ -169,7 +192,7 @@ class SpeechLifecycleTest {
     @Test fun overlaySubmitsAfterPauseByDefault() {
         val overlay = createController(automaticEndpoint = true)
         try {
-            val session = start(overlay, SpeechSettings())
+            val session = start(overlay, SpeechSettings(asr = AsrProvider.QWEN_REALTIME))
             assertEquals(SpeechSettings.DEFAULT_AUTO_SEND_SILENCE_MS, session.endpointSilenceMs)
             session.serverEndpoint("打开设置")
             shadowOf(Looper.getMainLooper()).idle()
@@ -180,15 +203,30 @@ class SpeechLifecycleTest {
         }
     }
 
+    @Test fun capturePauseFinishesStreamWithoutAnyServerEndpointCallback() {
+        val overlay = createController(automaticEndpoint = true)
+        try {
+            val session = start(overlay)
+            session.frames.trySend(endpointPcm(0, 200) + endpointPcm(2500, 400) + endpointPcm(0, 2000)).getOrThrow()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(session.finished)
+            assertTrue(results.isEmpty())
+            session.complete("流式结果")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("流式结果"), results)
+        } finally { overlay.cancel() }
+    }
+
     @Test fun overlayWaitsWhenAutoSendIsOffOrHoldingToTalk() {
         listOf(
-            SpeechSettings(autoSendSilenceMs = 0) to false,
-            SpeechSettings() to true,
+            SpeechSettings(asr = AsrProvider.QWEN_REALTIME, autoSendSilenceMs = 0) to false,
+            SpeechSettings(asr = AsrProvider.QWEN_REALTIME) to true,
         ).forEach { (settings, hold) ->
             val overlay = createController(automaticEndpoint = true)
             try {
                 val session = start(overlay, settings, holdToTalk = hold)
                 assertEquals(0, session.endpointSilenceMs)
+                session.endpointCallback() // Even a late/misbehaving provider cannot end a held session.
                 session.emitPreview("还没说完")
                 shadowOf(Looper.getMainLooper()).idle()
                 assertFalse(session.finished)
@@ -231,7 +269,7 @@ class SpeechLifecycleTest {
         ).forEach { (refiner, expected) ->
             val overlay = createController(automaticEndpoint = true, refiner = refiner)
             try {
-                val session = start(overlay, SpeechSettings(refineTranscript = true))
+                val session = start(overlay, SpeechSettings(asr = AsrProvider.QWEN_REALTIME, refineTranscript = true))
                 session.serverEndpoint("用配森写脚本")
                 val deadline = System.nanoTime() + 3_000_000_000
                 while (results.isEmpty() && System.nanoTime() < deadline) {
@@ -285,12 +323,105 @@ class SpeechLifecycleTest {
         }
     }
 
+    private fun startSystem(target: SpeechInputController = controller, automatic: Boolean = false, hold: Boolean = false): ShadowSpeechRecognizer {
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+        target.start(SpeechSettings(asr = AsrProvider.SYSTEM, autoSendSilenceMs = if (automatic) 2000 else 0),
+            SpeechCredentials(), holdToTalk = hold)
+        shadowOf(Looper.getMainLooper()).idle()
+        return shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).also {
+            it.triggerSupportError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT)
+            shadowOf(Looper.getMainLooper()).idle()
+            it.triggerOnReadyForSpeech(Bundle())
+        }
+    }
+
+    private fun systemText(value: String) = Bundle().apply {
+        putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(value))
+    }
+
+    @Test fun dictationWaitsForUserEvenWhenSystemReturnsEarly() {
+        startSystem().triggerOnResults(systemText("可编辑的草稿"))
+        assertTrue(results.isEmpty())
+        assertEquals("可编辑的草稿", controller.state.value.preview)
+        controller.finish()
+        controller.finish()
+        assertEquals(listOf("可编辑的草稿"), results)
+        assertFalse(controller.state.value.active)
+    }
+
+    @Test fun closingOwnerReleasesRecognitionAndTimeouts() {
+        val recognizer = startSystem()
+        controller.cancel()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(61))
+        recognizer.triggerOnResults(systemText("迟到"))
+        assertTrue(recognizer.isDestroyed)
+        assertTrue(results.isEmpty())
+        assertNull(controller.state.value.error)
+    }
+
+    @Test fun ownerCancellationReleasesSystemRecognizer() {
+        val recognizer = startSystem()
+        scope.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(recognizer.isDestroyed)
+        assertFalse(controller.state.value.active)
+    }
+
+    @Test fun systemCanceledSessionCannotSubmitOrReplaceNewPreview() {
+        val old = startSystem()
+        controller.cancel()
+        val current = startSystem()
+        old.triggerOnResults(systemText("旧结果"))
+        current.triggerOnPartialResults(systemText("新草稿"))
+        assertEquals("新草稿", controller.state.value.preview)
+        controller.finish()
+        current.triggerOnResults(systemText("新结果"))
+        assertEquals(listOf("新结果"), results)
+    }
+
+    @Test fun systemDisablingAnActiveSessionDiscardsLateRecognitionResults() {
+        val recognizer = startSystem()
+        controller.start(SpeechSettings(asr = AsrProvider.SYSTEM, recognitionEnabled = false))
+        shadowOf(Looper.getMainLooper()).idle()
+        recognizer.triggerOnResults(systemText("迟到的旧识别"))
+        assertTrue(recognizer.isDestroyed)
+        assertFalse(controller.state.value.active)
+        assertTrue(results.isEmpty())
+    }
+
+    @Test fun anotherAudioOwnerInterruptsSystemRecognition() {
+        val recognizer = startSystem()
+        val lease = SpeechAudioLease(RuntimeEnvironment.getApplication()) {}
+        try {
+            lease.acquire(playback = false)
+            assertTrue(recognizer.isDestroyed)
+            assertFalse(controller.state.value.active)
+        } finally { lease.close() }
+    }
+
+    @Test fun systemOverlayHonorsAutomaticEndpointAndHoldToTalkBypass() {
+        for ((automatic, hold) in listOf(true to false, false to false, true to true)) {
+            results.clear()
+            val overlay = createController(automaticEndpoint = true)
+            try {
+                startSystem(overlay, automatic, hold).triggerOnResults(systemText("系统识别"))
+                assertEquals(if (automatic && !hold) listOf("系统识别") else emptyList<String>(), results)
+                if (!automatic || hold) {
+                    assertEquals("系统识别", overlay.state.value.preview)
+                    overlay.finish()
+                    assertEquals(listOf("系统识别"), results)
+                }
+                assertFalse(overlay.state.value.active)
+            } finally { overlay.cancel() }
+        }
+    }
+
     private class FakeStreamSession : SpeechAudioCapture {
         override val frames = Channel<ByteArray>(Channel.UNLIMITED)
         private val stopSignal = CompletableDeferred<Unit>()
         private val transcript = CompletableDeferred<String>()
         private var previewCallback: (String) -> Unit = {}
-        private var endpointCallback: () -> Unit = {}
+        var endpointCallback: () -> Unit = {}
         var endpointSilenceMs = -1
             private set
         var finished = false

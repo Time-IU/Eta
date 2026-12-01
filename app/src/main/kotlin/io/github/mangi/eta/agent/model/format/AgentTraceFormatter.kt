@@ -63,6 +63,7 @@ internal class AgentTraceFormatter {
             )
             "launch_app" -> AppStrings.get(R.string.trace_arg_launch_app, "打开应用")
             "present_to_user" -> AppStrings.get(R.string.trace_arg_present_to_user, "呈现到主屏")
+            "lingscreen_open_app" -> "在灵屏打开应用"
             "get_current_context" -> AppStrings.get(R.string.trace_arg_get_current_context, "读取时间与位置")
             "observe_screen" -> summarizeObservationArguments(toolCall.argumentsJson)
             "tap" -> summarizePointArguments(
@@ -427,6 +428,7 @@ internal class AgentTraceFormatter {
             "search_apps" -> json?.let(::summarizeSearchAppsResult) ?: done
             "launch_app" -> json?.let(::summarizeLaunchAppResult)
                 ?: AppStrings.get(R.string.trace_res_opened, "已打开")
+            "lingscreen_open_app" -> json?.let(::summarizeLaunchAppResult) ?: "启动结果未确认"
             "present_to_user" -> json?.let(::summarizePresentToUserResult)
                 ?: AppStrings.get(R.string.trace_res_presented, "已呈现到主屏")
             "skills_list", "skills_list_curated", "skills_inspect_github", "skills_install_from_github" -> json?.let {

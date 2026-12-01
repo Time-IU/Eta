@@ -14,10 +14,18 @@ internal class AgentAppViewModel(application: Application) : AndroidViewModel(ap
         context = application,
         scope = viewModelScope,
     )
+    /** Continue transactions survive disposal of the source conversation composition. */
+    internal val continueScope: kotlinx.coroutines.CoroutineScope get() = viewModelScope
     val skills = AgentSkillsStore(application, viewModelScope)
     val memory = AgentMemoryStore(application, viewModelScope)
     val permissionHealth = PermissionHealthStore(application, viewModelScope)
     private val terminalHost = TerminalSessionHost.get(application)
     val terminalStore = terminalHost.terminal
     val consoleStore = terminalHost.console
+    init { ApprovalChatDecisionBridge.attach(state) }
+    override fun onCleared() {
+        ApprovalChatDecisionBridge.detach(state)
+        super.onCleared()
+    }
+
 }

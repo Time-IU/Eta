@@ -22,7 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiLazyScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiScaffold
 import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
@@ -52,6 +56,14 @@ fun ScaffoldPage(
     compactTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiLazyScaffoldPage(
+            title = title, onBack = onBack, modifier = modifier, actions = actions,
+            overlay = overlay, listState = listState, compactTitle = compactTitle,
+            topBarBottomContent = { topBarBottomContent(null) }, content = content,
+        )
+        return
+    }
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
@@ -136,7 +148,8 @@ fun ScaffoldPage(
 
 /**
  * 自定义内容二级页的低层 OS4 玻璃骨架。调用方负责把顶部 padding、横向安全区与 nested scroll
- * 接入自己的内容；[sidePadding] 用于在宽屏限制实际内容宽度，滚动容器本身仍应保持全宽。
+ * 接入自己的内容。COUI 已在骨架接入原生顶栏连接，正文不会收到 MIUIX 的折叠行为。
+ * 内容侧边距用于宽屏限制实际内容宽度，滚动容器本身仍应保持全宽。
  */
 @Composable
 fun PageScaffold(
@@ -150,10 +163,19 @@ fun PageScaffold(
     isContentScrolled: Boolean? = null,
     content: @Composable (
         paddingValues: PaddingValues,
-        scrollBehavior: ScrollBehavior,
+        miuixScrollBehavior: ScrollBehavior?,
         sidePadding: Dp,
     ) -> Unit,
 ) {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiScaffold(
+            title = title, onBack = onBack, modifier = modifier, actions = actions,
+            topBarBottomContent = { topBarBottomContent(null) }, overlay = overlay,
+        ) { contentPadding, _, _, sidePadding ->
+            content(contentPadding, null, sidePadding)
+        }
+        return
+    }
     val surfaceColor = MiuixTheme.colorScheme.surface
     val pageBackdrop = rememberGlassBackdrop(surfaceColor)
     val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {

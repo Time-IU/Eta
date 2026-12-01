@@ -126,6 +126,14 @@ internal object EtaBackupValidation {
                 ),
             )
         }
+        // Category identifiers are logical foreign keys for restored conversations.
+        val categoryIds = mutableSetOf<String>()
+        document.conversationCategories.forEach { category ->
+            if (category.id.isBlank() || !categoryIds.add(category.id)) {
+                throw EtaBackupException("备份中的会话分类存在重复或无效 ID")
+            }
+            if (category.name.isBlank()) throw EtaBackupException("备份中的会话分类缺少名称")
+        }
         if (document.catalogRevision < 0) {
             throw EtaBackupException(
                 AppStrings.get(

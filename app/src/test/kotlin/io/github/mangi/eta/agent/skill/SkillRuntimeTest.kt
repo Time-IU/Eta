@@ -14,11 +14,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [36])
 class SkillRuntimeTest {
     @get:Rule
@@ -42,14 +42,14 @@ class SkillRuntimeTest {
         dataFile.parentFile?.mkdirs()
         dataFile.writeText("preserve existing data\n")
 
-        // 模拟旧版本遗留的英文 SKILL.md，再次 seed 应同步为最新内置版本但不清除同目录数据。
+        // 模拟旧版本遗留的英文 SKILL.md，再次 seed 不应覆盖已有 SKILL.md 或同目录数据。
         val skillFile = File(skillsRoot, "skill-creator/SKILL.md")
         skillFile.writeText("---\nname: skill-creator\ndescription: Old English copy.\n---\n")
 
         service.listSkillsForManagement(forceRefresh = true)
 
         assertEquals("preserve existing data\n", dataFile.readText())
-        assertFalse(skillFile.readText().contains("Old English copy."))
+        assertTrue(skillFile.readText().contains("Old English copy."))
 
         val userSkill = File(skillsRoot, "cache-probe/SKILL.md")
         userSkill.parentFile?.mkdirs()
@@ -71,7 +71,7 @@ class SkillRuntimeTest {
     }
 
     @Test
-    fun seedBuiltinSkillsRemovesRetiredBuiltinsWithoutTouchingUserSkills() {
+    fun seedBuiltinSkillsPreservesExistingSelfImprovingSkill() {
         val context = RuntimeEnvironment.getApplication()
         val skillsRoot = temporaryFolder.newFolder("retired-skills")
         val retiredDir = File(skillsRoot, "self-improving-agent").apply { mkdirs() }
@@ -90,9 +90,9 @@ class SkillRuntimeTest {
         val service = SkillIndexService(context = context, skillsRoot = skillsRoot)
         val entries = service.listSkillsForManagement(forceRefresh = true)
 
-        assertFalse(retiredDir.exists())
-        assertTrue(entries.none { it.id == "self-improving-agent" })
-        assertEquals(setOf("skill-creator", "skill-installer"), entries.map { it.id }.toSet())
+        assertTrue(File(retiredDir, "SKILL.md").readText().contains("description: legacy"))
+        assertTrue(entries.any { it.id == "self-improving-agent" && !it.enabled })
+        assertEquals(setOf("self-improving-agent", "skill-creator", "skill-installer"), entries.map { it.id }.toSet())
     }
 
     @Test

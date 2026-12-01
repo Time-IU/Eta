@@ -12,7 +12,8 @@ import io.github.mangi.eta.ui.state.description
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -41,6 +42,7 @@ fun SystemEnhanceScreen(
     ) {
         item(key = "access") {
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(top = 8.dp, bottom = 12.dp),
@@ -70,6 +72,7 @@ fun SystemEnhanceScreen(
         }
         item(key = "framework-help") {
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -83,6 +86,7 @@ fun SystemEnhanceScreen(
         item(key = "root-features") {
             SmallTitle(stringResource(R.string.capability_root_features))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -104,10 +108,15 @@ fun SystemEnhanceScreen(
         item(key = "hook-features") {
             SmallTitle(stringResource(R.string.capability_system_features))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
+                BasicComponent(
+                    title = stringResource(R.string.capability_hook_assistants),
+                    summary = stringResource(R.string.capability_hook_assistants_summary),
+                )
                 BasicComponent(
                     title = stringResource(R.string.capability_hook_google),
                     summary = stringResource(R.string.capability_hook_google_summary),

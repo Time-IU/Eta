@@ -1,5 +1,8 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.model.AgentAskToolCatalog
+import io.github.mangi.eta.agent.model.AgentTaskToolCatalog
+import io.github.mangi.eta.agent.model.AgentVirtualScreenToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -21,7 +24,10 @@ internal object AgentToolCatalog {
         disabledTools: Set<String> = emptySet(),
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
-            AgentContextAppToolCatalog.appendTo(tools)
+            // AgentToolDirectory applies profile and policy after capability projection.
+            AgentContextAppToolCatalog.appendTo(tools, includeOwnedScreen = deviceDirectTools)
+            // 主动提问：模型自己需要用户拍板时用，和系统拦截共用同一张卡。
+            AgentAskToolCatalog.appendTo(tools)
             AgentGestureToolCatalog.appendTo(tools)
             AgentTextSystemToolCatalog.appendTo(tools)
             AgentDeviceToolCatalog.appendTo(
@@ -38,8 +44,11 @@ internal object AgentToolCatalog {
                 tools,
                 githubDiscovery = skillGitHubDiscovery,
                 githubInstall = skillGitHubInstall,
+                authoring = memoryWritable,
             )
             if (memoryTools) AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
+            if (memoryWritable) AgentTaskToolCatalog.appendTo(tools)
+            if (deviceDirectTools) AgentVirtualScreenToolCatalog.appendTo(tools)
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)

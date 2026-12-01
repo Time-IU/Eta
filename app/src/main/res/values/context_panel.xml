@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_new_context_panel">Use new context panel</string>
+    <string name="appearance_new_context_panel_summary">Show the anchored context popover instead of the classic usage panel. Off by default.</string>
+    <string name="context_session_cache_hit">Session cache hit</string>
+    <string name="context_latest_cache_hit">Latest cache hit</string>
+</resources>

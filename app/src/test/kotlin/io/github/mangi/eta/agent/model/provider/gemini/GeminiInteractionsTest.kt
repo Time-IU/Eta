@@ -324,6 +324,26 @@ class GeminiInteractionsTest {
     }
 
     @Test
+    fun suggestionsAreOptInAndDeferredUntilThereIsATextBlock() {
+        val html = "<div>建议</div>"
+        val events = mutableListOf<ProviderEvent>()
+        val noText = searchSteps(html) + complete("completed")
+        val disabled = read(noText, events)
+        assertEquals(0, GeminiEphemeralState.pendingSuggestions(disabled).length())
+        val enabled = read(noText, events, supportsSearchSuggestions = true)
+        val pending = GeminiEphemeralState.pendingSuggestions(enabled)
+        assertEquals(html, pending.getString(0))
+        assertTrue(events.filterIsInstance<ProviderEvent.SearchSuggestions>().isEmpty())
+
+        val answered = read(textResponse("回答"), events, true, pending)
+        val suggestion = events.filterIsInstance<ProviderEvent.SearchSuggestions>().single()
+        assertEquals(0, suggestion.index)
+        assertEquals(html, suggestion.html)
+        assertEquals(0, GeminiEphemeralState.pendingSuggestions(answered).length())
+        assertEquals("回答", answered.getString("content"))
+    }
+
+    @Test
     fun searchSignaturesAreKeptEphemeralAndExcludedFromDurableTranscript() {
         val events = mutableListOf<ProviderEvent>()
         val response = read(searchSteps() + start(2, """{"type":"model_output"}""") +
@@ -338,7 +358,7 @@ class GeminiInteractionsTest {
 
     @Test
     fun bodyProtectsConversationAuthFlowAndToolChoiceButKeepsSchema() {
-        val cfg = config().copy(hostedWebSearchEnabled = true,
+        val cfg = config().copy(hostedWebSearchEnabled = true, supportsSearchSuggestions = true,
             extraBodyJson = """{"store":true,"previous_interaction_id":"forbidden","generation_config":{"thinking_level":"high","max_output_tokens":120}}""",
             customBody = listOf(CustomBody("stream", JsonPrimitive(false)), CustomBody("model", JsonPrimitive("wrong"))))
         val tools = JSONArray("""[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","oneOf":[{"required":["query"]}],"properties":{"query":{"type":"string","minLength":2}}}}}]""")
@@ -451,8 +471,13 @@ class GeminiInteractionsTest {
         providerType = ProviderTypes.GEMINI, systemPrompt = "", reasoningEffort = ReasoningEffort.DEFAULT,
     )
 
-    private fun read(stream: String, events: MutableList<ProviderEvent> = mutableListOf()): JSONObject =
-        GeminiInteractionsStream(events::add).read(ByteArrayInputStream(stream.toByteArray()), AgentRunController())
+    private fun read(
+        stream: String,
+        events: MutableList<ProviderEvent> = mutableListOf(),
+        supportsSearchSuggestions: Boolean = false,
+        pendingSuggestions: JSONArray = JSONArray(),
+    ): JSONObject = GeminiInteractionsStream(events::add, pendingSuggestions, supportsSearchSuggestions)
+        .read(ByteArrayInputStream(stream.toByteArray()), AgentRunController())
 
     private fun assertFailure(code: String, stream: String, events: MutableList<ProviderEvent> = mutableListOf()): AgentModelFailure {
         try {

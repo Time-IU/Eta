@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.model.provider.gemini
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsBudget
+import io.github.mangi.eta.agent.runtime.SearchSuggestionsPayload
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.core.AppStrings
 import java.io.InputStream
@@ -19,6 +21,8 @@ import io.github.mangi.eta.agent.model.provider.readProviderSse
 /** 按 step index 构建完整回放步骤，完成事件只决定终态，不能代替流内累积。 */
 internal class GeminiInteractionsStream(
     private val onEvent: (ProviderEvent) -> Unit,
+    private val pendingSuggestions: JSONArray = JSONArray(),
+    private val supportsSearchSuggestions: Boolean = false,
 ) {
     private data class StepState(
         val index: Int,
@@ -293,7 +297,31 @@ internal class GeminiInteractionsStream(
             })
         }
         GeminiEphemeralState.attachSteps(result, rawSteps)
+        if (supportsSearchSuggestions) emitSuggestions(result)
         assistant = result
+    }
+
+    private fun emitSuggestions(assistant: JSONObject) {
+        val textSteps = steps.values.filter { it.type == "model_output" && plainText(it.step.getJSONArray("content")).isNotBlank() }
+        val budget = SearchSuggestionsBudget()
+        val seen = mutableSetOf<String>()
+        val deferred = JSONArray()
+        fun suggest(afterIndex: Int, html: String) {
+            if (html.isBlank() || !seen.add(html)) return
+            val target = textSteps.firstOrNull { it.index > afterIndex } ?: textSteps.lastOrNull()
+            if (!budget.accept(0, target?.index ?: 0, html)) malformed("GEMINI_SEARCH_SUGGESTIONS_LIMIT")
+            if (target != null) onEvent(ProviderEvent.SearchSuggestions(target.index, html))
+            else deferred.put(html)
+        }
+        for (index in 0 until pendingSuggestions.length()) suggest(-1, pendingSuggestions.getString(index))
+        for (state in steps.values.filter { it.type == "google_search_result" }) {
+            val results = state.step.optJSONArray("result") ?: continue
+            for (index in 0 until results.length()) {
+                val html = results.optJSONObject(index)?.optString("search_suggestions").orEmpty()
+                suggest(state.index, html)
+            }
+        }
+        GeminiEphemeralState.attachPendingSuggestions(assistant, deferred)
     }
 
     private fun mergeUsage(raw: JSONObject) {
@@ -317,7 +345,11 @@ internal class GeminiInteractionsStream(
         if (!step.has("result")) return
         val results = step.optJSONArray("result") ?: malformed()
         for (index in 0 until results.length()) {
-            results.optJSONObject(index) ?: malformed()
+            val result = results.optJSONObject(index) ?: malformed()
+            if (supportsSearchSuggestions && result.has("search_suggestions")) {
+                val html = string(result, "search_suggestions", allowEmpty = true)
+                if (html.isNotBlank() && !SearchSuggestionsPayload.isValidHtml(html)) malformed("GEMINI_SEARCH_SUGGESTIONS_LIMIT")
+            }
         }
     }
 

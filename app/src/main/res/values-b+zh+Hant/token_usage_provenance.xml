@@ -1,0 +1,8 @@
+<resources>
+    <string name="usage_provenance_recorded">提供商：%1$s · API 基址：%2$s</string>
+    <string name="usage_provenance_inferred">依目前設定推斷：%1$s · API 基址：%2$s</string>
+    <string name="usage_provenance_unknown">來源未知</string>
+    <string name="usage_provenance_unknown_provider">未知提供商</string>
+    <string name="usage_provenance_no_api_base">無法取得</string>
+    <string name="usage_provenance_export_summary">分享用量記錄 CSV，不包含提供商資訊及 API 位址。</string>
+</resources>

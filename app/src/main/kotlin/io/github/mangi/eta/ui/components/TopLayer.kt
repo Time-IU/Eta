@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -38,12 +40,18 @@ internal class TopLayerEntry {
 @Composable
 internal fun TopLayer(content: @Composable BoxScope.() -> Unit) {
     val layer = LocalTopLayer.current
+    val density = LocalDensity.current
+    // Rehosting a lambda does not carry its CompositionLocals. Keep popup measurement
+    // and sp conversion on the anchor's app-scaled Density, including system font scaling.
+    val scopedContent: @Composable BoxScope.() -> Unit = {
+        CompositionLocalProvider(LocalDensity provides density) { content() }
+    }
     if (layer == null) {
-        Box(modifier = Modifier.fillMaxSize(), content = content)
+        Box(modifier = Modifier.fillMaxSize(), content = scopedContent)
         return
     }
     val entry = remember { TopLayerEntry() }
-    SideEffect { entry.content = content }
+    SideEffect { entry.content = scopedContent }
     DisposableEffect(layer, entry) {
         layer.entries += entry
         onDispose { layer.entries -= entry }

@@ -1,5 +1,10 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.chatHorizontalScrollRegion
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiInputDialog
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -74,8 +79,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
-import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
@@ -91,6 +94,9 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.ui.components.CompactGlassMenuContentPadding
+import io.github.mangi.eta.ui.components.CompactGlassMenuItem
+import io.github.mangi.eta.ui.components.compactGlassMenuSizing
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -291,7 +297,8 @@ internal fun AgentAttachmentPickerButton(
                 anchor = popupAnchor,
                 backdrop = overlayBackdrop,
                 gap = popupLayout.gap,
-                sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                sizing = compactGlassMenuSizing(maxHeight = popupLayout.maxHeight),
+                contentPadding = CompactGlassMenuContentPadding,
                 onMeasured = { measuredPopupHeightPx = it.height },
                 anchorContent = {
                     Icon(
@@ -303,7 +310,7 @@ internal fun AgentAttachmentPickerButton(
                 },
             ) {
                 options.forEachIndexed { index, option ->
-                    GlassPopupItem(
+                    CompactGlassMenuItem(
                         text = option,
                         icon = optionIcons[index],
                         onClick = {
@@ -316,33 +323,52 @@ internal fun AgentAttachmentPickerButton(
         }
     }
 
-    GlassDialog(
-        show = showPathDialog,
-        backdrop = currentGlassOverlayBackdrop() ?: glassBackdrop,
-        title = stringResource(R.string.ui_input_file_path_36d474),
-        summary = stringResource(R.string.ui_supports_files_and_folders_under_internal_storage_or_520786),
-        onDismissRequest = { showPathDialog = false },
-    ) {
-        Column {
-            GlassTextField(
-                state = pathInputState,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                label = stringResource(R.string.ui_absolute_path_9ac6fc),
-                useLabelAsPlaceholder = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DialogActions(
-                confirmText = stringResource(R.string.attachment_add),
-                confirmEnabled = pathInputState.text.toString().trim().startsWith('/'),
-                onCancel = { showPathDialog = false },
-                onConfirm = {
-                    val path = pathInputState.text.toString().trim()
-                    showPathDialog = false
-                    onAttachFilePath(path)
-                },
-                modifier = Modifier.padding(top = 16.dp),
-            )
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiInputDialog(
+            visible = showPathDialog,
+            title = stringResource(R.string.ui_input_file_path_36d474),
+            message = stringResource(R.string.ui_supports_files_and_folders_under_internal_storage_or_520786),
+            value = pathInputState.text.toString(),
+            onValueChange = { pathInputState.setTextAndPlaceCursorAtEnd(it) },
+            placeholder = stringResource(R.string.ui_absolute_path_9ac6fc),
+            confirmText = stringResource(R.string.attachment_add),
+            confirmEnabled = pathInputState.text.toString().trim().startsWith('/'),
+            onConfirm = {
+                val path = pathInputState.text.toString().trim()
+                showPathDialog = false
+                onAttachFilePath(path)
+            },
+            onDismissRequest = { showPathDialog = false },
+        )
+    } else {
+        GlassDialog(
+            show = showPathDialog,
+            backdrop = currentGlassOverlayBackdrop() ?: glassBackdrop,
+            title = stringResource(R.string.ui_input_file_path_36d474),
+            summary = stringResource(R.string.ui_supports_files_and_folders_under_internal_storage_or_520786),
+            onDismissRequest = { showPathDialog = false },
+        ) {
+            Column {
+                GlassTextField(
+                    state = pathInputState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    label = stringResource(R.string.ui_absolute_path_9ac6fc),
+                    useLabelAsPlaceholder = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DialogActions(
+                    confirmText = stringResource(R.string.attachment_add),
+                    confirmEnabled = pathInputState.text.toString().trim().startsWith('/'),
+                    onCancel = { showPathDialog = false },
+                    onConfirm = {
+                        val path = pathInputState.text.toString().trim()
+                        showPathDialog = false
+                        onAttachFilePath(path)
+                    },
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
         }
     }
 }
@@ -363,7 +389,7 @@ internal fun PendingFileReferenceStrip(
     }
     LazyRow(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().chatHorizontalScrollRegion(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

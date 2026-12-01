@@ -26,7 +26,8 @@ import io.github.mangi.eta.ui.model.AgentSkillsAction
 import io.github.mangi.eta.ui.model.AgentSkillsUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -35,7 +36,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -150,6 +151,7 @@ fun AgentSkillsScreen(
         item(key = "zip-import") {
             SmallTitle(stringResource(R.string.ui_install_087db6))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -176,6 +178,7 @@ fun AgentSkillsScreen(
             item(key = "builtin") {
                 SmallTitle(stringResource(R.string.ui_built_in_skills_1ceedf))
                 Card(
+                    colors = settingsCardColors(),
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -199,6 +202,7 @@ fun AgentSkillsScreen(
             item(key = "user") {
                 SmallTitle(stringResource(R.string.ui_user_skills_748e7f))
                 Card(
+                    colors = settingsCardColors(),
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -223,6 +227,7 @@ fun AgentSkillsScreen(
             item(key = "removed") {
                 SmallTitle(stringResource(R.string.ui_removed_4e5c49))
                 Card(
+                    colors = settingsCardColors(),
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),

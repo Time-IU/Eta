@@ -1,5 +1,15 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.rememberChatBodySearchHit
+import io.github.mangi.eta.ui.components.rememberChatSearchTextBinding
+import io.github.mangi.eta.ui.components.withChatSearchHighlight
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.SearchSuggestionsView
+import io.github.mangi.eta.ui.components.custom.CustomMessageActionsHost
+import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
+import io.github.mangi.eta.ui.components.custom.CustomMessageSelection
+import io.github.mangi.eta.ui.components.custom.LocalCustomMessageActionSlots
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
@@ -19,14 +29,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,15 +51,13 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
@@ -59,7 +67,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,12 +97,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.shape.CouiShape
+import com.itos.coui.theme.CouiTheme
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
+import io.github.mangi.eta.ui.components.LocalSpeechPlaybackProgress
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
@@ -116,12 +128,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.RichTooltip
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
 import top.yukonga.miuix.kmp.basic.TooltipBox
-import top.yukonga.miuix.kmp.basic.TooltipDefaults
-import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -175,12 +183,22 @@ internal fun rememberChatImageBitmap(
     return asyncBitmap
 }
 
-internal fun decodeDataUrlBitmap(dataUrl: String): ImageBitmap? {
+internal fun decodeDataUrlBitmap(dataUrl: String, maxPx: Int? = null): ImageBitmap? {
     val base64 = dataUrl.substringAfter("base64,", "")
     if (base64.isBlank()) return null
     return runCatching {
         val bytes = Base64.decode(base64, Base64.NO_WRAP)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        if (maxPx == null) {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest > 0 && longest / (sample * 2) >= maxPx) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        }
     }.getOrNull()
 }
 
@@ -284,32 +302,57 @@ internal fun ChatMessageItem(
     onEditGeneratedImage: ((String) -> Unit)? = null,
 ) {
     when (message) {
-        is UserMessageUi -> UserMessageBubble(
-            message = message,
-            assistantOverlay = assistantOverlay,
-            actionsEnabled = messageActionsEnabled,
-            isEditing = isEditing,
-            onEdit = { onEditMessage(message.id) },
+        is UserMessageUi -> CustomMessageActionsHost(
+            messageId = message.id,
+            text = AgentFileReferencePromptCodec.parse(message.content).request,
+            enabled = messageActionsEnabled,
             onDelete = { onDeleteMessage(message.id) },
-            modifier = modifier,
-        )
-        is AgentMessageUi -> AgentMessageBlock(
-            message = message,
-            allowSpeech = true,
-            assistantOverlay = assistantOverlay,
-            retainedStreamingState = retainedStreamingState,
-            showCopyAction = showCopyAction,
-            showMessageActions = showMessageActions,
-            showBranchAction = showBranchAction,
-            onBranch = { onBranchMessage(message.id) },
-            messageActionsEnabled = messageActionsEnabled,
-            onDelete = { onDeleteMessage(message.id) },
-            onRegenerate = { onRegenerateMessage(message.id) },
             onEdit = { onEditMessage(message.id) },
-            onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
-            modifier = modifier,
-        )
-        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
+            onRegenerate = null,
+            // Official branching only permits complete assistant boundaries, never user rows.
+            onBranch = null,
+        ) { selecting, openMenu, copiedSelection ->
+            UserMessageBubble(
+                message = message,
+                assistantOverlay = assistantOverlay,
+                actionsEnabled = messageActionsEnabled,
+                isEditing = isEditing,
+                selectionMode = selecting,
+                onLongClick = openMenu,
+                onCopiedSelection = copiedSelection,
+                modifier = modifier,
+            )
+        }
+        is AgentMessageUi -> CustomMessageActionsHost(
+            messageId = message.id,
+            text = message.content,
+            enabled = messageActionsEnabled && !message.isStreaming,
+            onDelete = if (showMessageActions) ({ onDeleteMessage(message.id) }) else null,
+            onEdit = if (showMessageActions && message.characterEditable) ({ onEditMessage(message.id) }) else null,
+            onRegenerate = if (showMessageActions) ({ onRegenerateMessage(message.id) }) else null,
+            onBranch = if (showBranchAction) ({ onBranchMessage(message.id) }) else null,
+        ) { selecting, openMenu, copiedSelection ->
+            AgentMessageBlock(
+                message = message,
+                allowSpeech = true,
+                assistantOverlay = assistantOverlay,
+                retainedStreamingState = retainedStreamingState,
+                showCopyAction = showCopyAction,
+                showMessageActions = showMessageActions,
+                showBranchAction = showBranchAction,
+                onBranch = { onBranchMessage(message.id) },
+                messageActionsEnabled = messageActionsEnabled,
+                onDelete = { onDeleteMessage(message.id) },
+                onRegenerate = { onRegenerateMessage(message.id) },
+                onEdit = { onEditMessage(message.id) },
+                onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
+                selectionMode = selecting,
+                onLongClick = openMenu,
+                onCopiedSelection = copiedSelection,
+                modifier = modifier,
+            )
+        }
+        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction || message.code == SystemNoticeCode.CommandNote) {
             ContextCompactionMarker(message = message, modifier = modifier)
         } else {
             AgentMessageBlock(
@@ -325,6 +368,7 @@ internal fun ChatMessageItem(
                                     SystemNoticeCode.ModelRetry -> R.string.system_notice_model_retry
                                     SystemNoticeCode.RuntimeFailed -> R.string.system_notice_runtime_failed
                                     SystemNoticeCode.Interrupted -> R.string.system_notice_interrupted
+                                    SystemNoticeCode.CommandNote -> R.string.system_notice_command_note
                                 },
                             ),
                         )
@@ -382,171 +426,125 @@ private fun UserMessageBubble(
     assistantOverlay: Boolean,
     actionsEnabled: Boolean,
     isEditing: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    selectionMode: Boolean,
+    onLongClick: () -> Unit,
+    onCopiedSelection: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
-    val tooltipState = rememberTooltipState(isPersistent = true)
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(actionsEnabled) {
-        if (!actionsEnabled) {
-            tooltipState.dismiss()
-        }
-    }
-    LaunchedEffect(tooltipState) {
-        snapshotFlow { tooltipState.isVisible }.collect { visible ->
-            if (visible) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
-    }
-    val visiblePrompt = remember(message.content) {
-        AgentFileReferencePromptCodec.parse(message.content)
-    }
+    val visiblePrompt = remember(message.content) { AgentFileReferencePromptCodec.parse(message.content) }
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
-    val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
-    val canCopy = message.content.isNotBlank()
-    val bubbleContent: @Composable () -> Unit = {
-        if (visiblePrompt.references.isNotEmpty()) {
-            SentFileReferenceFlow(
-                references = visiblePrompt.references,
-                modifier = Modifier.padding(
-                    bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
-                ),
-            )
-        }
-        if (visiblePrompt.request.isNotBlank()) {
-            SelectionContainer {
-                Text(
-                    text = visiblePrompt.request,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        lineHeight = 23.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-        }
-        if (message.isEdited) {
-            Text(
-                text = stringResource(R.string.ui_edited_c36776),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
+    val uiStyle = LocalUiStyle.current
+    val isCoui = uiStyle == AppearanceUiStyle.COUI && !assistantOverlay
+    val couiDark = if (isCoui) CouiTheme.isDark else isDark
+    val bubbleColor = when {
+        isCoui && couiDark -> Color(0xFF202634)
+        isCoui -> Color(0xFFEEF2FA)
+        assistantOverlay && uiStyle == AppearanceUiStyle.COUI && isDark -> Color(0xFF21293A)
+        assistantOverlay && uiStyle == AppearanceUiStyle.COUI -> Color(0xFFEAF0FC)
+        assistantOverlay && isDark -> Color(0xFF37393D)
+        assistantOverlay -> Color(0xFFE5E7EA)
+        else -> MiuixTheme.colorScheme.surfaceContainerHigh
     }
-
+    val bubbleShape = when {
+        assistantOverlay && uiStyle == AppearanceUiStyle.COUI -> OverlayCouiUserBubbleShape
+        assistantOverlay -> OverlayUserBubbleShape
+        else -> UserBubbleShape
+    }
+    val accent = if (isCoui) CouiPageDefaults.themeColors(couiDark).accent else MiuixTheme.colorScheme.primary
+    val imagePreviewer = LocalChatImagePreviewer.current.takeUnless { assistantOverlay }
+    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
+    val openMenu: (() -> Unit)? = if (actionsEnabled && !selectionMode) ({
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onLongClick()
+    }) else null
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                start = if (assistantOverlay) 16.dp else 20.dp,
-                end = if (assistantOverlay) 16.dp else 20.dp,
-                top = if (assistantOverlay) 4.dp else 16.dp,
-                bottom = if (assistantOverlay) 4.dp else 6.dp,
-            ),
+        modifier = modifier.fillMaxWidth().padding(
+            start = if (assistantOverlay) 16.dp else 20.dp,
+            end = if (assistantOverlay) 16.dp else 20.dp,
+            top = if (assistantOverlay) 4.dp else 16.dp,
+            bottom = if (assistantOverlay) 4.dp else 6.dp,
+        ),
         horizontalArrangement = Arrangement.End,
     ) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                positioning = TooltipAnchorPosition.Below,
-            ),
-            tooltip = {
-                RichTooltip(insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (canCopy) {
-                            MessageTooltipAction(
-                                icon = Icons.Rounded.ContentCopy,
-                                label = stringResource(R.string.ui_copy_4edd1d),
-                                onClick = {
-                                    @Suppress("DEPRECATION")
-                                    clipboardManager.setText(AnnotatedString(message.content))
-                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    tooltipState.dismiss()
-                                },
-                            )
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (message.images.isNotEmpty()) {
+                UserMessageImages(
+                    messageId = message.id,
+                    images = message.images,
+                    assistantOverlay = assistantOverlay,
+                    isCoui = isCoui,
+                    couiDark = couiDark,
+                    highlightBorder = isEditing && !hasTextBubble,
+                    highlightColor = accent,
+                    previewer = imagePreviewer,
+                    onLongClick = openMenu,
+                )
+            }
+            if (hasTextBubble) {
+                Column(
+                    modifier = Modifier.widthIn(max = 316.dp).clip(bubbleShape)
+                        .background(bubbleColor, bubbleShape)
+                        .then(if (isEditing) Modifier.border(1.dp, accent, bubbleShape) else Modifier)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onLongClick = openMenu,
+                        ).padding(
+                            horizontal = if (assistantOverlay) 14.dp else 16.dp,
+                            vertical = if (assistantOverlay) 9.dp else 10.5.dp,
+                        ),
+                ) {
+                    if (visiblePrompt.references.isNotEmpty()) {
+                        SentFileReferenceFlow(
+                            references = visiblePrompt.references,
+                            modifier = Modifier.padding(bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp),
+                        )
+                    }
+                    if (visiblePrompt.request.isNotBlank()) {
+                        CustomMessageSelection(selectionMode, onCopiedSelection) {
+                            // Column preserves normal body flow; SelectionContainer's Box never overlays rows.
+                            Column {
+                                val sentence = rememberMessageSentenceBinding()
+                                val hit = rememberChatBodySearchHit(message.id, visiblePrompt.request)
+                                val binding = rememberChatSearchTextBinding(hit?.reveal, hit?.sourceRange?.first)
+                                Text(
+                                    text = remember(visiblePrompt.request, hit) {
+                                        AnnotatedString(visiblePrompt.request).withChatSearchHighlight(listOfNotNull(hit?.sourceRange))
+                                    },
+                                    modifier = sentence.modifier.then(binding.modifier),
+                                    onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
+                                    style = MiuixTheme.textStyles.body1.copy(lineHeight = 23.sp, lineHeightStyle = EditorialLineHeightStyle),
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
-                        MessageTooltipAction(
-                            icon = Icons.Rounded.Edit,
-                            label = stringResource(R.string.ui_edit_a7f814),
-                            onClick = {
-                                tooltipState.dismiss()
-                                onEdit()
-                            },
-                        )
-                        MessageTooltipAction(
-                            icon = Icons.Rounded.Delete,
-                            label = stringResource(R.string.ui_delete_3755f5),
-                            onClick = {
-                                tooltipState.dismiss()
-                                onDelete()
-                            },
+                    }
+                    if (message.isEdited) {
+                        Text(
+                            text = stringResource(R.string.ui_edited_c36776),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                 }
-            },
-            state = tooltipState,
-            focusable = true,
-            enableUserInput = actionsEnabled,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (message.images.isNotEmpty()) {
-                    UserMessageImages(
-                        messageId = message.id,
-                        images = message.images,
-                        assistantOverlay = assistantOverlay,
-                        highlightBorder = isEditing && !hasTextBubble,
-                        highlightColor = MiuixTheme.colorScheme.primary,
-                        previewer = imagePreviewer.takeUnless { assistantOverlay },
-                    )
-                }
-                if (hasTextBubble) {
-                    val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 316.dp)
-                            .clip(bubbleShape)
-                            .background(
-                                color = if (assistantOverlay) {
-                                    overlayBubbleColor
-                                } else {
-                                    MiuixTheme.colorScheme.surfaceContainerHigh
-                                },
-                                shape = bubbleShape,
-                            )
-                            .then(
-                                if (isEditing) {
-                                    Modifier.border(
-                                        width = 1.dp,
-                                        color = MiuixTheme.colorScheme.primary,
-                                        shape = bubbleShape,
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(
-                                horizontal = if (assistantOverlay) 14.dp else 16.dp,
-                                vertical = if (assistantOverlay) 9.dp else 10.5.dp,
-                            ),
-                    ) {
-                        bubbleContent()
-                    }
-                } else if (message.isEdited) {
-                    Text(
-                        text = stringResource(R.string.ui_edited_c36776),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+            } else if (message.isEdited) {
+                Text(stringResource(R.string.ui_edited_c36776), style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            LocalCustomMessageActionSlots.current?.let { actions ->
+                if (hasTextBubble && actionsEnabled) {
+                    Row(
+                        modifier = Modifier.widthIn(max = 316.dp).chatHorizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) { actions() }
                 }
             }
         }
+
     }
 }
 
@@ -565,18 +563,29 @@ private val OverlayUserBubbleShape = RoundedCornerShape(
     bottomStart = 14.dp,
 )
 
+private val OverlayCouiUserBubbleShape = RoundedCornerShape(
+    topStart = 20.dp,
+    topEnd = 20.dp,
+    bottomEnd = 5.dp,
+    bottomStart = 20.dp,
+)
+
 /**
  * 用户消息的图片附件独立于文字气泡右对齐排布，避免单张缩略图撑在宽文字气泡左上角留出大片空白。
  * 单图按原图比例自适应尺寸，多图采用紧凑圆角图组，点击进入全屏预览。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserMessageImages(
     messageId: String,
     images: List<String>,
     assistantOverlay: Boolean,
+    isCoui: Boolean,
+    couiDark: Boolean,
     highlightBorder: Boolean,
     highlightColor: Color,
     previewer: ChatImagePreviewer?,
+    onLongClick: (() -> Unit)?,
 ) {
     val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f)
     val borderWidth = if (highlightBorder) 1.dp else 0.5.dp
@@ -611,6 +620,8 @@ private fun UserMessageImages(
             height = cardH,
             cornerRadius = cornerRadius,
             assistantOverlay = assistantOverlay,
+            isCoui = isCoui,
+            couiDark = couiDark,
             borderWidth = borderWidth,
             borderColor = borderColor,
             isHiddenInViewer = { previewer?.isPresenting(messageId, 0) == true },
@@ -626,6 +637,7 @@ private fun UserMessageImages(
                     )
                 }
             },
+            onLongClick = onLongClick,
         )
         return
     }
@@ -646,7 +658,7 @@ private fun UserMessageImages(
     val rowModifier = if (images.size > 2) {
         Modifier
             .widthIn(max = if (assistantOverlay) 248.dp else 316.dp)
-            .horizontalScroll(rememberScrollState())
+            .chatHorizontalScroll(rememberScrollState())
     } else {
         Modifier
     }
@@ -662,6 +674,8 @@ private fun UserMessageImages(
                 height = cardH,
                 cornerRadius = cornerRadius,
                 assistantOverlay = assistantOverlay,
+                isCoui = isCoui,
+                couiDark = couiDark,
                 borderWidth = borderWidth,
                 borderColor = borderColor,
                 isHiddenInViewer = { previewer?.isPresenting(messageId, index) == true },
@@ -677,11 +691,13 @@ private fun UserMessageImages(
                         )
                     }
                 },
+                onLongClick = onLongClick,
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserMessageImageCard(
     bitmap: ImageBitmap,
@@ -689,13 +705,26 @@ private fun UserMessageImageCard(
     height: Dp,
     cornerRadius: Dp,
     assistantOverlay: Boolean,
+    isCoui: Boolean,
+    couiDark: Boolean,
     borderWidth: Dp,
     borderColor: Color,
     isHiddenInViewer: () -> Boolean,
     onBoundsChanged: (Rect) -> Unit,
     onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
 ) {
-    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val interactionSource = remember { MutableInteractionSource() }
+    val clickModifier = when {
+        onLongClick != null || (isCoui && onClick != null) -> Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = { onClick?.invoke() },
+            onLongClick = onLongClick,
+        )
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
     Box(
         modifier = Modifier
             .size(width = width, height = height)
@@ -706,14 +735,29 @@ private fun UserMessageImageCard(
                 alpha = if (isHiddenInViewer()) 0f else 1f
             }
             .then(
-                if (assistantOverlay) {
-                    val shape = RoundedCornerShape(cornerRadius)
-                    Modifier
-                        .clip(shape)
-                        .background(MiuixTheme.colorScheme.surfaceContainer, shape)
-                        .border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier.squircleSurface(
+                when {
+                    assistantOverlay -> {
+                        val shape = RoundedCornerShape(cornerRadius)
+                        Modifier
+                            .clip(shape)
+                            .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+                            .border(borderWidth, borderColor, shape)
+                    }
+                    isCoui -> {
+                        val shape = CouiShape(cornerRadius, 2.2f)
+                        Modifier
+                            .then(
+                                if (onClick != null) {
+                                    Modifier.couiButtonFeedback(couiDark, interactionSource, enabled = true)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clip(shape)
+                            .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+                            .border(borderWidth, borderColor, shape)
+                    }
+                    else -> Modifier.squircleSurface(
                         color = MiuixTheme.colorScheme.surfaceContainer,
                         cornerRadius = cornerRadius,
                     )
@@ -729,7 +773,7 @@ private fun UserMessageImageCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),
         )
-        if (!assistantOverlay) {
+        if (!assistantOverlay && !isCoui) {
             // squircleBorder 在 onDrawBehind 中绘制，置于前景层才能叠在位图之上收边。
             Box(
                 modifier = Modifier
@@ -799,7 +843,11 @@ private fun ContextCompactionMarker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Compress,
+                imageVector = if (message.code == SystemNoticeCode.CommandNote) {
+                    Icons.Rounded.Terminal
+                } else {
+                    Icons.Rounded.Compress
+                },
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.dp)
@@ -825,6 +873,7 @@ private fun ContextCompactionMarker(
 
 // ── Agent 结果 ───────────────────────────────────────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgentMessageBlock(
     message: AgentMessageUi,
@@ -840,11 +889,18 @@ private fun AgentMessageBlock(
     onRegenerate: () -> Unit,
     onEdit: () -> Unit = {},
     onSelectCandidate: (Int) -> Unit = {},
+    selectionMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onCopiedSelection: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    // 只有正在朗读的这条消息才进入高亮分支，其余消息不产生额外重组。
+    val speechProgress = LocalSpeechPlaybackProgress.current.value
+    val speechHighlight = speechProgress.highlight.takeIf { speechProgress.messageId == message.id }
+    val searchHit = rememberChatBodySearchHit(message.id, message.content)
     var copied by remember(message.id) { mutableStateOf(false) }
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
@@ -877,6 +933,14 @@ private fun AgentMessageBlock(
 
     Column(
         modifier = modifier
+            .then(if (onLongClick != null && !selectionMode && messageActionsEnabled && !message.isStreaming) {
+                Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                    onLongClick = onLongClick,
+                )
+            } else Modifier)
             .fillMaxWidth()
             .padding(
                 start = if (assistantOverlay) 16.dp else 20.dp,
@@ -898,23 +962,32 @@ private fun AgentMessageBlock(
                     isStreaming = message.isStreaming,
                     tone = MarkdownTone.Answer,
                     onRevealCompleteChange = { streamingRevealComplete = it },
+                    searchHit = searchHit,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             message.renderMarkdown -> {
-                SelectionContainer {
+                CustomMessageSelection(selectionMode, onCopiedSelection) {
                     StaticMarkdown(
                         content = message.content,
                         tone = MarkdownTone.Answer,
                         parsed = completedDocument,
+                        highlight = speechHighlight,
+                        searchHit = searchHit,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
             message.content.isNotBlank() -> {
-                SelectionContainer {
+                CustomMessageSelection(selectionMode, onCopiedSelection) {
+                    val sentence = rememberMessageSentenceBinding()
+                    val binding = rememberChatSearchTextBinding(searchHit?.reveal, searchHit?.sourceRange?.first)
                     Text(
-                        text = message.content,
+                        text = remember(message.content, searchHit) {
+                            AnnotatedString(message.content).withChatSearchHighlight(listOfNotNull(searchHit?.sourceRange))
+                        },
+                        modifier = sentence.modifier.then(binding.modifier),
+                        onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
@@ -938,6 +1011,10 @@ private fun AgentMessageBlock(
                 modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
             )
         }
+        // Only the runtime opt-in populates this ephemeral field; never interpret message text as HTML.
+        message.searchSuggestionsHtml.forEach { html ->
+            SearchSuggestionsView(html = html, modifier = Modifier.padding(top = 8.dp))
+        }
 
         // 回答显现完成后才出现操作行；淡入展开避免贴底滚动时整页突然跳动一行高度。
         AnimatedVisibility(
@@ -957,60 +1034,69 @@ private fun AgentMessageBlock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                AnswerActionButton(
-                    icon = if (copied) ChatActionIcons.Check else ChatActionIcons.Copy,
-                    contentDescription = stringResource(
-                        if (copied) R.string.copy_copied else R.string.copy_answer,
-                    ),
-                    onClick = {
-                        @Suppress("DEPRECATION")
-                        clipboardManager.setText(AnnotatedString(message.content))
-                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        copied = true
-                    },
-                    tint = if (copied) MiuixTheme.colorScheme.primary else null,
-                )
-                if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                Row(
+                    modifier = Modifier.weight(1f, fill = false).chatHorizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    AnswerActionButton(
+                        icon = if (copied) ChatActionIcons.Check else ChatActionIcons.Copy,
+                        contentDescription = stringResource(
+                            if (copied) R.string.copy_copied else R.string.copy_answer,
+                        ),
+                        onClick = {
+                            @Suppress("DEPRECATION")
+                            clipboardManager.setText(AnnotatedString(message.content))
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            copied = true
+                        },
+                        tint = if (copied) MiuixTheme.colorScheme.primary else null,
+                    )
+                    if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                    if (showMessageActions) {
+                        if (message.characterEditable) {
+                            TooltipBox(
+                                text = stringResource(R.string.chat_edit_character_reply),
+                                enabled = messageActionsEnabled,
+                            ) {
+                                AnswerActionButton(
+                                    icon = ChatActionIcons.Edit,
+                                    contentDescription = stringResource(R.string.chat_edit_character_reply),
+                                    onClick = onEdit,
+                                    enabled = messageActionsEnabled,
+                                )
+                            }
+                        }
+                        TooltipBox(text = stringResource(R.string.ui_regenerate_2e1905), enabled = messageActionsEnabled) {
+                            AnswerActionButton(
+                                icon = ChatActionIcons.Refresh,
+                                contentDescription = stringResource(R.string.ui_regenerate_reply_84a7d9),
+                                onClick = onRegenerate,
+                                enabled = messageActionsEnabled,
+                            )
+                        }
+                        TooltipBox(text = stringResource(R.string.ui_delete_3755f5), enabled = messageActionsEnabled) {
+                            AnswerActionButton(
+                                icon = ChatActionIcons.Trash,
+                                contentDescription = stringResource(R.string.ui_delete_this_conversation_3f351b),
+                                onClick = onDelete,
+                                enabled = messageActionsEnabled,
+                            )
+                        }
+                        if (showBranchAction && LocalCustomMessageActionSlots.current == null) {
+                            TooltipBox(text = stringResource(R.string.conversation_branch)) {
+                                AnswerActionButton(
+                                    icon = ChatActionIcons.Branch,
+                                    contentDescription = stringResource(R.string.conversation_branch),
+                                    onClick = onBranch,
+                                    enabled = messageActionsEnabled,
+                                )
+                            }
+                        }
+                        LocalCustomMessageActionSlots.current?.invoke()
+                    }
+                }
                 if (showMessageActions) {
-                    if (message.characterEditable) {
-                        TooltipBox(
-                            text = stringResource(R.string.chat_edit_character_reply),
-                            enabled = messageActionsEnabled,
-                        ) {
-                            AnswerActionButton(
-                                icon = ChatActionIcons.Edit,
-                                contentDescription = stringResource(R.string.chat_edit_character_reply),
-                                onClick = onEdit,
-                                enabled = messageActionsEnabled,
-                            )
-                        }
-                    }
-                    TooltipBox(text = stringResource(R.string.ui_regenerate_2e1905), enabled = messageActionsEnabled) {
-                        AnswerActionButton(
-                            icon = ChatActionIcons.Refresh,
-                            contentDescription = stringResource(R.string.ui_regenerate_reply_84a7d9),
-                            onClick = onRegenerate,
-                            enabled = messageActionsEnabled,
-                        )
-                    }
-                    TooltipBox(text = stringResource(R.string.ui_delete_3755f5), enabled = messageActionsEnabled) {
-                        AnswerActionButton(
-                            icon = ChatActionIcons.Trash,
-                            contentDescription = stringResource(R.string.ui_delete_this_conversation_3f351b),
-                            onClick = onDelete,
-                            enabled = messageActionsEnabled,
-                        )
-                    }
-                    if (showBranchAction) {
-                        TooltipBox(text = stringResource(R.string.conversation_branch)) {
-                            AnswerActionButton(
-                                icon = ChatActionIcons.Branch,
-                                contentDescription = stringResource(R.string.conversation_branch),
-                                onClick = onBranch,
-                                enabled = messageActionsEnabled,
-                            )
-                        }
-                    }
                     if (!assistantOverlay && message.usage != null && message.usage.hasPerformanceStats) {
                         TurnStatsPill(
                             usage = message.usage,
@@ -1018,7 +1104,6 @@ private fun AgentMessageBlock(
                         )
                     }
                     if (message.characterEditable && message.candidateCount > 1) {
-                        Spacer(Modifier.weight(1f))
                         CandidateSwitcher(
                             selected = message.selectedCandidate,
                             count = message.candidateCount,
@@ -1137,9 +1222,13 @@ internal fun ThinkingRow(
     val completedDocument = streamingState?.snapshot?.completedDocumentFor(message.content)
     // 展开态必须在组合期同步推导：若经 LaunchedEffect 晚一帧收起，思考结束的那一帧尾部窗口
     // 已解除而正文仍展开，会以全文高度闪现一帧，再从该高度执行收起动画。
-    val expanded = manualExpanded ?: message.isStreaming
+    val searchHit = rememberChatBodySearchHit(message.id, message.content)
+    val jumpToken = searchHit?.reveal?.jump?.token
+    var dismissedJump by rememberSaveable(message.id) { mutableStateOf<Long?>(null) }
+    val revealTarget = jumpToken != null && jumpToken != dismissedJump
+    val expanded = revealTarget || (manualExpanded ?: message.isStreaming)
     // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
-    val tailWindow = manualExpanded == null
+    val tailWindow = manualExpanded == null && !revealTarget
 
     val pulseAlpha = rememberActivePulse(
         active = message.isStreaming,
@@ -1173,6 +1262,7 @@ internal fun ThinkingRow(
                     // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
                     val expanding = (tailWindow && expanded) || !expanded
                     if (expanding) onExpandItem()
+                    dismissedJump = jumpToken
                     manualExpanded = expanding
                 }
                 .then(
@@ -1253,7 +1343,7 @@ internal fun ThinkingRow(
                         top = if (compact) 3.dp else 8.dp,
                         bottom = if (compact) 10.dp else 12.dp,
                     )
-                if (streamingState != null && (message.isStreaming || completedDocument == null)) {
+                if (streamingState != null && (message.isStreaming || (completedDocument == null && searchHit == null))) {
                     ThinkingTailWindow(
                         enabled = tailWindow,
                         modifier = contentModifier,
@@ -1263,6 +1353,7 @@ internal fun ThinkingRow(
                             content = message.content,
                             isStreaming = message.isStreaming,
                             tone = MarkdownTone.Thinking,
+                            searchHit = searchHit,
                         )
                     }
                 } else {
@@ -1270,6 +1361,7 @@ internal fun ThinkingRow(
                         content = message.content,
                         tone = MarkdownTone.Thinking,
                         parsed = completedDocument,
+                        searchHit = searchHit,
                         modifier = contentModifier,
                     )
                 }

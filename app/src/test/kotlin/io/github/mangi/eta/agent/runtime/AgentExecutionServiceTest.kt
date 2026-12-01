@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.testsupport.awaitNotificationCondition
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -17,13 +18,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@RunWith(EtaRobolectricTestRunner::class)
+@Config(sdk = [33, 34], application = Application::class)
 class AgentExecutionServiceTest {
     @Test
     @Config(sdk = [34, 36])
@@ -40,11 +41,15 @@ class AgentExecutionServiceTest {
             if (Build.VERSION.SDK_INT >= 36) {
                 assertEquals(Notification.BigTextStyle::class.java.name, notification.extras.getString(Notification.EXTRA_TEMPLATE))
                 assertEquals(context.getString(R.string.overlay_reasoning), notification.extras.getString("android.shortCriticalText"))
-                assertNull(notification.getLargeIcon())
+                assertNotNull(notification.getLargeIcon())
             }
 
             AgentExecutionService.updateRunStatus(context, null, activeRunCount = 0)
             shadowOf(Looper.getMainLooper()).idle()
+            awaitNotificationCondition {
+                context.getSystemService(NotificationManager::class.java).activeNotifications.singleOrNull()
+                    ?.notification?.extras?.getBoolean("android.requestPromotedOngoing") == false
+            }
             val remaining = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
             assertFalse(remaining.extras.getBoolean("android.requestPromotedOngoing"))
             assertFalse(remaining.extras.containsKey("android.shortCriticalText"))
@@ -53,6 +58,10 @@ class AgentExecutionServiceTest {
         } finally {
             AgentExecutionService.release(leaseId)
             shadowOf(Looper.getMainLooper()).idle()
+            awaitNotificationCondition {
+                shadowOf(Looper.getMainLooper()).idle()
+                context.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty()
+            }
             controller.destroy()
         }
     }
@@ -116,13 +125,22 @@ class AgentExecutionServiceTest {
                 suppressLiveUpdate = true,
             )
             shadowOf(Looper.getMainLooper()).idle()
-            val demoted = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
+            val manager = context.getSystemService(NotificationManager::class.java)
+            awaitNotificationCondition {
+                manager.activeNotifications.singleOrNull()?.notification?.extras
+                    ?.getBoolean("android.requestPromotedOngoing") == false
+            }
+            val demoted = manager.activeNotifications.single().notification
             assertFalse(demoted.extras.getBoolean("android.requestPromotedOngoing"))
             assertFalse(demoted.extras.containsKey("android.shortCriticalText"))
             assertTrue(demoted.flags and Notification.FLAG_ONGOING_EVENT != 0)
         } finally {
             AgentExecutionService.release(leaseId)
             shadowOf(Looper.getMainLooper()).idle()
+            awaitNotificationCondition {
+                shadowOf(Looper.getMainLooper()).idle()
+                context.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty()
+            }
             controller.destroy()
         }
     }

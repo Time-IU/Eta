@@ -13,6 +13,20 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 class EntrySurfaceGuardTest {
     @Test
+    fun vendorOriginalWindowsAreDismissedBeforeForegroundToolsAndExcludedFromScreenshots() {
+        for ((source, packageName) in mapOf(
+            "breeno" to "com.heytap.speechassist",
+            "xiaoai" to "com.miui.voiceassist",
+        )) {
+            val guard = EntrySurfaceGuard.from(handoff(source, true), NoOpLogger)
+            assertNotNull(guard)
+            assertEquals(packageName, guard?.targetPackageName)
+            assertEquals(setOf(packageName), guard?.consumeScreenshotExcludedPackages())
+            assertNull(EntrySurfaceGuard.from(handoff(source, false), NoOpLogger))
+        }
+    }
+
+    @Test
     fun disabledHandoffDoesNotCreateGuard() {
         val guard = EntrySurfaceGuard.from(
             handoff = handoff(source = AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE, dismiss = false),

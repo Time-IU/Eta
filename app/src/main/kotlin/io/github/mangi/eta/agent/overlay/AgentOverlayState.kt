@@ -7,6 +7,15 @@ import io.github.mangi.eta.agent.runtime.GuiControlStatus
 /** Agent 浮窗所处的阶段。 */
 internal enum class AgentOverlayPhase { RUNNING, PAUSED, FINISHED, FAILED }
 
+/** 悬浮胶囊展开后用于跳转的一条会话：running 表示还在跑，false 表示已完成但仍可点回去。 */
+@Immutable
+internal data class AgentOverlayRunningSession(
+    val runId: String,
+    val conversationId: String,
+    val title: String,
+    val running: Boolean = true,
+)
+
 /**
  * Agent 浮窗的渲染状态。由 [AgentEvent] 流累积而来，[AgentOverlayBubble] 直接消费。
  */
@@ -23,6 +32,8 @@ internal data class AgentOverlayState(
     val thought: String = "",
     /** 当前在途的工具调用，保证多 Subagent 并发时不会因首个完成而提前切回思考态。 */
     val activeTools: List<ActiveTool> = emptyList(),
+    /** 运行中的会话清单：执行通知与流体云用它描述并发。 */
+    val runningSessions: List<AgentOverlayRunningSession> = emptyList(),
 ) {
     @Immutable
     data class ActiveTool(
@@ -54,6 +65,7 @@ internal fun AgentOverlayState.applyEvent(event: AgentEvent): AgentOverlayState 
 }
 
 private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState = when (event) {
+    is AgentEvent.SearchSuggestions -> this
     is AgentEvent.GuiControlChanged -> when (event.status) {
         GuiControlStatus.UserPaused -> copy(phase = AgentOverlayPhase.PAUSED, status = AgentOverlayStatus.Paused)
         GuiControlStatus.Acquired -> copy(phase = AgentOverlayPhase.RUNNING, status = AgentOverlayStatus.Continuing)
@@ -69,6 +81,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
     is AgentEvent.ProviderRequestStarted -> copy(round = event.round).thinkingUnlessWorking()
     is AgentEvent.ModelRetryScheduled -> copy(round = event.round, detailText = event.displayMessage).thinkingUnlessWorking()
     is AgentEvent.ContextCompaction -> copy(detailText = event.displayMessage).thinkingUnlessWorking()
+    is AgentEvent.HistoryTrimmed -> this
 
     is AgentEvent.AssistantBlockDelta -> when (event.kind) {
         AgentEvent.AssistantBlockKind.TEXT -> appendStreamingText(event)

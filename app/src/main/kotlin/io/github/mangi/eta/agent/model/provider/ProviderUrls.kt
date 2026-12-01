@@ -113,12 +113,21 @@ internal object ProviderUrls {
         require(GeminiModelCapabilities.isGemini4(model)) {
             AppStrings.get(R.string.provider_url_vertex_gemini4_only, "Vertex AI 对话仅支持 Gemini 4 系列模型。")
         }
-        val apiBase = if (isOfficialVertexBaseUrl(baseUrl) &&
-            normalizeBaseUrl(baseUrl).toHttpUrlOrNull()?.encodedPath == "/"
-        ) {
-            appendPath(baseUrl, GeminiProviderSetting.DEFAULT_VERTEX_BASE_URL.substringAfterLast('/'))
-        } else baseUrl
-        return vertexModelBaseUrl(apiBase, GeminiModelCapabilities.normalize(model), project, location)
+        return vertexModelBaseUrl(
+            vertexChatApiBaseUrl(baseUrl, project, location), GeminiModelCapabilities.normalize(model), project, location,
+        )
+    }
+
+    /** The base used for chat, before appending the model and operation path. */
+    fun vertexChatApiBaseUrl(baseUrl: String, project: String, location: String): String {
+        val normalized = normalizeBaseUrl(baseUrl)
+        val parsed = normalized.toHttpUrlOrNull() ?: return normalized
+        val apiBase = if (isOfficialVertexHost(parsed.host) && parsed.encodedPath == "/") {
+            appendPath(normalized, GeminiProviderSetting.DEFAULT_VERTEX_BASE_URL.substringAfterLast('/'))
+        } else normalized
+        val scoped = vertexProjectPath.matchEntire(parsed.encodedPath)
+        return resolveVertexHost(apiBase, scoped?.groupValues?.get(1) ?: project.trim(),
+            scoped?.groupValues?.get(2) ?: location.trim().lowercase().ifBlank { "global" })
     }
 
     private fun vertexModelBaseUrl(

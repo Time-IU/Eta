@@ -27,6 +27,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 @Serializable
 @Entity(tableName = "model_providers")
@@ -313,8 +314,8 @@ private object ProviderJson {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-    private val headersSerializer = ListSerializer(CustomHeader.serializer())
-    private val bodySerializer = ListSerializer(CustomBody.serializer())
+    private val headersSerializer = ListSerializer(serializer<CustomHeader>())
+    private val bodySerializer = ListSerializer(serializer<CustomBody>())
     private val stringsSerializer = ListSerializer(String.serializer())
 
     fun encodeHeaders(headers: List<CustomHeader>): String =
@@ -336,13 +337,13 @@ private object ProviderJson {
         runCatching { json.decodeFromString(stringsSerializer, raw) }.getOrDefault(emptyList())
 
     fun encodeReasoningCapabilities(capabilities: ModelReasoningCapabilities?): String =
-        capabilities?.let { json.encodeToString(ModelReasoningCapabilities.serializer(), it) } ?: "null"
+        capabilities?.let { json.encodeToString(serializer<ModelReasoningCapabilities>(), it) } ?: "null"
 
     fun decodeReasoningCapabilities(raw: String): ModelReasoningCapabilities? =
         raw.takeUnless { it.isBlank() || it == "null" }
             ?.let { encoded ->
                 runCatching {
-                    json.decodeFromString(ModelReasoningCapabilities.serializer(), encoded)
+                    json.decodeFromString(serializer<ModelReasoningCapabilities>(), encoded)
                 }.getOrNull()
             }
 }

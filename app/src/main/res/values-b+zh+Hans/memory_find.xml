@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_find_open">查找记忆文字</string>
+    <string name="memory_find_hint">输入词语或粘贴段落</string>
+    <string name="memory_find_searching">正在查找草稿…</string>
+    <string name="memory_find_source">Markdown 原文</string>
+</resources>

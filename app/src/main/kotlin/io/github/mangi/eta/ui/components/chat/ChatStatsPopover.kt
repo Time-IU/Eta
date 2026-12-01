@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,10 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.github.mangi.eta.ui.components.usagehost.UsageWindow
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
@@ -55,20 +61,20 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.components.UnifiedUsageMetric
+import io.github.mangi.eta.ui.components.UnifiedUsageScope
+import io.github.mangi.eta.ui.components.unifiedUsageSections
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
@@ -229,15 +235,16 @@ internal fun ContextUsageStatsPopoverPopup(
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
     show: Boolean = true,
-    anchor: GlassPopupAnchor? = null,
-    anchorContent: (@Composable () -> Unit)? = null,
+    anchorBounds: Rect? = null,
 ) {
     val stats = usage.sessionStats
-    val cacheHit = if (stats.promptTokens > 0 && stats.cachedTokens > 0) {
-        formatCacheHitPercent(stats.cachedTokens, stats.promptTokens)
-    } else {
-        null
-    }
+    // Share the legacy panel's normalization and null/zero semantics. Never use
+    // session totals as a substitute for the latest provider-reported usage.
+    val sections = remember(usage) { unifiedUsageSections(usage) }
+    val sessionCacheHit = sections.first { it.scope == UnifiedUsageScope.SESSION }
+        .rows.first { it.metric == UnifiedUsageMetric.CACHE_HIT }.value
+    val latestCacheHit = sections.first { it.scope == UnifiedUsageScope.LATEST }
+        .rows.first { it.metric == UnifiedUsageMetric.CACHE_HIT }.value
     val avgTtftMs = if (stats.ttftSteps > 0) stats.ttftMs / stats.ttftSteps else null
     val sessionSpeed = if (stats.decodeMs > 0L && stats.decodeTokens > 0) {
         "${formatTokensPerSecond(stats.decodeTokens.toDouble() / (stats.decodeMs.toDouble() / 1_000.0))} tok/s"
@@ -268,11 +275,16 @@ internal fun ContextUsageStatsPopoverPopup(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+            StatsDetailRow(
+                label = stringResource(R.string.context_session_cache_hit),
+                value = sessionCacheHit ?: "—",
+            )
+            StatsDetailRow(
+                label = stringResource(R.string.context_latest_cache_hit),
+                value = latestCacheHit ?: "—",
+            )
             if (stats.hasTokenUsage) {
                 if (stats.promptTokens > 0 || stats.outputTokens > 0) {
-                    if (cacheHit != null) {
-                        StatsDetailRow(label = stringResource(R.string.stats_cache_hit), value = "$cacheHit%")
-                    }
                     StatsDetailRow(
                         label = stringResource(R.string.stats_cache_miss),
                         value = "${formatExactTokenCount(stats.uncachedInputTokens)} tok",
@@ -399,52 +411,30 @@ internal fun ContextUsageStatsPopoverPopup(
                 }
             }
         }
-
-        if (canCompact) {
-            Spacer(Modifier.height(12.dp))
-            val compactLabel = stringResource(R.string.context_compact_action)
-            TextButton(
-                text = compactLabel,
-                onClick = {
-                    onDismissRequest()
-                    onCompact()
-                },
-                minWidth = 0.dp,
-                minHeight = 34.dp,
-                cornerRadius = 17.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
-    val overlayBackdrop = currentGlassOverlayBackdrop()
-    if (anchor != null && anchorContent != null && overlayBackdrop != null) {
-        TopLayer {
-            GlassTransformPopup(
-                show = show,
-                onDismissRequest = onDismissRequest,
-                anchor = anchor,
-                backdrop = overlayBackdrop,
-                sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                anchorContent = anchorContent,
-                content = body,
-            )
-        }
-    } else if (show) {
-        ChatStatsPopoverPopup(onDismissRequest = onDismissRequest, content = body)
+    if (!show) return
+    // The full-session panel is not an anchor tooltip: a measured safe window
+    // owns both its initial position and its independently reserved action row.
+    UsageWindow(
+        onDismiss = onDismissRequest,
+        onCompact = if (canCompact) ({ onDismissRequest(); onCompact() }) else null,
+        maxWidth = 328.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), content = body)
     }
 }
 
 @Composable
 internal fun ChatStatsPopoverPopup(
     onDismissRequest: () -> Unit,
+    centerInWindow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
-    val positionProvider = remember(density) { StatsPopoverPositionProvider(density) }
+    val windowSize = LocalWindowInfo.current.containerSize
+    val availableHeight = with(density) { (windowSize.height.toDp() - 48.dp).coerceAtLeast(1.dp) }
+    val availableWidth = with(density) { (windowSize.width.toDp() - 24.dp).coerceAtLeast(1.dp) }
+    val positionProvider = remember(density, centerInWindow) { StatsPopoverPositionProvider(density, centerInWindow) }
 
     Popup(
         popupPositionProvider = positionProvider,
@@ -452,7 +442,11 @@ internal fun ChatStatsPopoverPopup(
         properties = PopupProperties(focusable = true),
     ) {
         val cardModifier = Modifier
-            .widthIn(min = 256.dp, max = 328.dp)
+            .widthIn(
+                min = if (centerInWindow) minOf(256.dp, availableWidth) else 256.dp,
+                max = if (centerInWindow) minOf(328.dp, availableWidth) else 328.dp,
+            )
+            .then(if (centerInWindow) Modifier.heightIn(max = availableHeight) else Modifier)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
@@ -468,7 +462,9 @@ internal fun ChatStatsPopoverPopup(
             )
 
         Column(
-            modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = cardModifier
+                .then(if (centerInWindow) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             content = content,
         )
     }
@@ -626,6 +622,7 @@ private fun StatsOutputRow(
 
 private class StatsPopoverPositionProvider(
     density: Density,
+    private val centerInWindow: Boolean = false,
 ) : PopupPositionProvider {
     private val marginPx = with(density) { 12.dp.roundToPx() }
     private val verticalGapPx = with(density) { 8.dp.roundToPx() }
@@ -638,7 +635,9 @@ private class StatsPopoverPositionProvider(
     ): IntOffset {
         val minX = marginPx
         val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(minX)
-        val preferredX = if (layoutDirection == LayoutDirection.Rtl) {
+        val preferredX = if (centerInWindow) {
+            (windowSize.width - popupContentSize.width) / 2
+        } else if (layoutDirection == LayoutDirection.Rtl) {
             anchorBounds.right - popupContentSize.width
         } else {
             anchorBounds.left

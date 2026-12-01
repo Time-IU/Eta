@@ -36,6 +36,7 @@ data class ResolvedSkillContext(
     val scriptsDir: String? = null,
     val assetsDir: String? = null,
     val triggerReason: String,
+    val revision: String = "",
 )
 
 @Immutable
@@ -55,9 +56,3 @@ data class SkillContext(
         val EMPTY = SkillContext()
     }
 }
-
-/** SKILL.md 文件解析结果。 */
-internal data class ParsedSkillFile(
-    val frontmatter: Map<String, String>,
-    val body: String,
-)

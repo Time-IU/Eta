@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.tools
 
+import io.github.mangi.eta.ui.model.toolScopeDiffers
 import android.content.SharedPreferences
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -53,6 +55,7 @@ import io.github.mangi.eta.ui.model.AgentToolsUiState
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.projectToolGroups
 import kotlinx.coroutines.launch
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -62,7 +65,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -77,6 +80,7 @@ fun AgentToolsScreen(
     state: AgentToolsUiState,
     onAction: (AgentToolsAction) -> Unit,
     modifier: Modifier = Modifier,
+    managementHeader: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     remember(context.applicationContext) {
@@ -132,7 +136,16 @@ fun AgentToolsScreen(
     val currentListState = rememberLazyListState()
     val allListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = if (showAll) 1 else 0, pageCount = { 2 })
+    val currentGroups = projectToolGroups(state.groups, false, capabilities.root.isGranted, capabilities.tools.colorOs)
+    val allGroups = projectToolGroups(state.groups, true, capabilities.root.isGranted, capabilities.tools.colorOs)
+    val showScopeSelector = toolScopeDiffers(currentGroups, allGroups)
+    val pagerState = rememberPagerState(initialPage = if (showScopeSelector && showAll) 1 else 0, pageCount = { 2 })
+    LaunchedEffect(showScopeSelector) {
+        if (!showScopeSelector) {
+            showAll = false
+            pagerState.scrollToPage(0)
+        }
+    }
     val currentPage by remember { derivedStateOf { pagerState.currentPage } }
     val currentTopBarState = rememberTopAppBarState()
     val allTopBarState = rememberTopAppBarState()
@@ -150,14 +163,14 @@ fun AgentToolsScreen(
         }
     }
     PageScaffold(
-        title = stringResource(R.string.ui_tool_ability_9f0f80),
+        title = stringResource(R.string.compact_tools_title),
         onBack = { onAction(AgentToolsAction.NavigateBack) },
         modifier = modifier,
         scrollBehavior = scrollBehavior,
         isContentScrolled = isContentScrolled,
         topBarBottomContent = { backdrop ->
             val fallbackBackdrop = rememberLayerBackdrop()
-            GlassSegmentedTabRow(
+            if (showScopeSelector) GlassSegmentedTabRow(
                 tabs = listOf(
                     stringResource(R.string.capability_current_device),
                     stringResource(R.string.capability_all),
@@ -185,12 +198,7 @@ fun AgentToolsScreen(
         ) { page ->
             val pageShowAll = page == 1
             val pageListState = if (pageShowAll) allListState else currentListState
-            val pageVisibleGroups = projectToolGroups(
-                state.groups,
-                pageShowAll,
-                capabilities.root.isGranted,
-                capabilities.tools.colorOs,
-            )
+            val pageVisibleGroups = if (pageShowAll) allGroups else currentGroups
             val pageFilterId = if (selectedGroupId == ALL_GROUP_FILTER || pageVisibleGroups.any { it.id == selectedGroupId }) {
                 selectedGroupId
             } else {
@@ -201,11 +209,12 @@ fun AgentToolsScreen(
             } else {
                 pageVisibleGroups.filter { it.id == pageFilterId }
             }
-            val scrollState = activeScrollBehavior.state
+            val scrollState = activeScrollBehavior?.state
+            val nestedScrollConnection = activeScrollBehavior?.nestedScrollConnection
             val onOverscrollChanged: (Float) -> Unit = remember(scrollState, page, currentPage) {
                 { offset ->
                     if (page == currentPage) {
-                        scrollState.overscrollOffset = offset
+                        scrollState?.overscrollOffset = offset
                     }
                 }
             }
@@ -216,13 +225,14 @@ fun AgentToolsScreen(
                     .horizontalCutoutPadding()
                     .scrollEndHaptic()
                     .overScrollVertical(onOffsetChanged = onOverscrollChanged)
-                    .nestedScroll(activeScrollBehavior.nestedScrollConnection),
+                    .then(if (nestedScrollConnection != null) Modifier.nestedScroll(nestedScrollConnection) else Modifier),
                 contentPadding = PaddingValues(
                     start = sidePadding,
                     top = innerPadding.calculateTopPadding(),
                     end = sidePadding,
                 ),
             ) {
+                item(key = "management-header") { managementHeader() }
                 item(key = "category-filter") {
                     ToolCategoryFilterStrip(
                         groups = pageVisibleGroups,
@@ -234,6 +244,7 @@ fun AgentToolsScreen(
                 if (pageFilterId == ALL_GROUP_FILTER) {
                     item(key = "capability-discovery") {
                         Card(
+                            colors = settingsCardColors(),
                             modifier = Modifier
                                 .padding(horizontal = 12.dp)
                                 .padding(top = 4.dp, bottom = 8.dp),
@@ -274,6 +285,7 @@ fun AgentToolsScreen(
                         PreferenceGroupItem(
                             isFirst = index == 0,
                             isLast = index == group.tools.lastIndex,
+                            colors = settingsCardColors(),
                         ) {
                             ToolSwitchRow(
                                 tool = tool,

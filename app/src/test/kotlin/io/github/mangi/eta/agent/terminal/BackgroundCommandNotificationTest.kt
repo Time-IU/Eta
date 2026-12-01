@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.terminal
 
+import io.github.mangi.eta.testsupport.awaitNotificationCondition
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -9,12 +10,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class BackgroundCommandNotificationTest {
     @Test fun notificationShowsOutcomeAndOpensTerminalWithoutCommandOrLogContents() {
@@ -23,6 +24,9 @@ class BackgroundCommandNotificationTest {
             TerminalEnvironment.ANDROID, "/private/log", 1, commandTask = true, description = "生成报告",
             completedAt = 2, exitCode = 0)
         BackgroundCommandNotification.show(context, task)
+        awaitNotificationCondition {
+            context.getSystemService(NotificationManager::class.java).activeNotifications.size == 1
+        }
         val notification = context.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
         assertEquals(
             context.getString(R.string.execution_bg_cmd_completed),

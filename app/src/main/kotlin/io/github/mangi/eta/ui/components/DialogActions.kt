@@ -9,6 +9,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiButton
+import io.github.mangi.eta.ui.components.coui.CouiButtonRole
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -41,6 +45,24 @@ fun DialogActions(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+            CouiButton(
+                text = cancelText ?: stringResource(R.string.action_cancel),
+                onClick = onCancel,
+                enabled = cancelEnabled,
+                modifier = Modifier.weight(1f),
+                maxLines = Int.MAX_VALUE,
+            )
+            CouiButton(
+                text = confirmText,
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                role = if (destructive) CouiButtonRole.DestructiveFilled else CouiButtonRole.Primary,
+                modifier = Modifier.weight(1f),
+                maxLines = Int.MAX_VALUE,
+            )
+            return@Row
+        }
         GlassDialogButton(
             onClick = onCancel,
             enabled = cancelEnabled,
@@ -69,3 +91,16 @@ fun DialogActions(
         }
     }
 }
+
+// Temporary bridge for custom call sites outside the components migration.
+@Composable
+fun MiuixDialogActions(
+    confirmText: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    cancelText: String? = null,
+    cancelEnabled: Boolean = true,
+    confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
+) = DialogActions(confirmText, onCancel, onConfirm, modifier, cancelText, cancelEnabled, confirmEnabled, destructive)

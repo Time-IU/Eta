@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_new_context_panel">使用新版上下文面板</string>
+    <string name="appearance_new_context_panel_summary">開啟後使用錨點上下文彈層；關閉使用舊版用量面板，預設關閉。</string>
+    <string name="context_session_cache_hit">會話快取命中</string>
+    <string name="context_latest_cache_hit">最近快取命中</string>
+</resources>

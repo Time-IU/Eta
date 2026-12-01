@@ -2,6 +2,10 @@
 
 **简体中文** | [English](README_EN.md)
 
+本仓库是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的 **Time-IU 非官方定制分支**，定制内容含 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的整合成果。当前合并工作区不是已发布或已实机验收的版本，下方保留上游能力说明供参考。
+
+请按 [BUILD.md](BUILD.md) 在本机构建；本分支不以 GitHub Actions 或其他 CI 服务为构建目标。来源与许可边界见[第三方声明](THIRD_PARTY.md)及[定制整合说明](docs/custom/eta-por-integration.md)。
+
 [![GitHub Stars](https://img.shields.io/github/stars/Mangi-11/Eta?logo=github&label=Stars&color=1677FF)](https://github.com/Mangi-11/Eta/stargazers)
 [![GitHub Releases 累计下载量](https://img.shields.io/github/downloads/Mangi-11/Eta/total?logo=github&label=Downloads&color=1677FF)](https://github.com/Mangi-11/Eta/releases)
 ![minSdk 34](https://img.shields.io/badge/minSdk-34-3DDC84?logo=android&logoColor=white)
@@ -23,7 +27,7 @@ Eta 对标手机厂商预装的一方系统助手，围绕 Android 系统服务�
 
 支持自备 **API Key（BYOK）** 及 **Codex（ChatGPT）/ Grok 订阅登录**，模型由你自由选择。支持 **Android 14+** 设备，不限品牌，基础功能免 Root；Root 与 LSPosed 可进一步解锁后台虚拟屏、深层个人上下文与系统入口增强。
 
-[下载 APK](https://github.com/Mangi-11/Eta/releases) · [使用场景](#你可以直接对-eta-说) · [核心能力](#核心能力) · [权限分层](#权限与设备支持) · [快速开始](#快速开始) · [为什么做 Eta](docs/WHY_ETA.md)
+[上游发布](https://github.com/Mangi-11/Eta/releases) · [使用场景](#你可以直接对-eta-说) · [核心能力](#核心能力) · [权限分层](#权限与设备支持) · [快速开始](#快速开始) · [为什么做 Eta](docs/WHY_ETA.md)
 
 ## 你可以直接对 Eta 说
 
@@ -94,7 +98,7 @@ Eta 对标手机厂商预装的一方系统助手，围绕 Android 系统服务�
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/Mangi-11/Eta/releases) 下载安装 APK，在「模型提供商」配置 API Key（或登录 Codex / Grok 订阅）并添加模型。
+1. 从[上游 Releases](https://github.com/Mangi-11/Eta/releases) 下载安装 APK，在「模型提供商」配置 API Key（或登录 Codex / Grok 订阅）并添加模型。
 2. 打开「权限健康」页面按需授予系统与工具权限，并在系统中为 Eta 开启自启动与后台锁定。
 3. （可选）进入「Linux 工具环境」安装发行版与常用工具。
 4. （可选，Root / LSPosed 设备）授予 Eta Root 权限，并在 LSPosed 管理器中激活 Eta 模块、勾选对应作用域后重启手机。
@@ -145,3 +149,16 @@ Copyright © 2026 [蛮吉 (Mangi-11)](https://github.com/Mangi-11)
 本项目基于 GPL-3.0 开源，详情请参阅 [LICENSE](LICENSE)。
 
 <sub>社区：<a href="https://linux.do">LINUX DO</a></sub>
+
+## 定制基线：v3.4.4 Release 性能／精简测试版（历史记录）
+
+以下数字与验证结果仅适用于此前的非官方 COUI 统一版预览，不适用于当前合并。该预览保留现有功能与外观，将APK从59.7MB缩至28.1MB（约52.9%），并减少流式Markdown的重复完整解析。这里的Release是构建类型，发布仍为测试版。
+
+[重点更新／验证边界](docs/publication-perf-compact/release-notes.md) · [构建](BUILD.md) · [第三方来源](THIRD_PARTY.md)
+
+- 保留COUI多级页面、弹层、液态玻璃输入栏、MIUIX与已有配置。
+- 采用R8代码优化／资源裁剪，不删语音引擎或功能；同步IO锁验证修复只限制三个类的优化。
+- JNI／命令入口及独立链接探针、签名、ART严格校验通过，不等同Hook激活或所有页面已实机验收。
+- 没有未经实测的CPU／FPS改善保证；升级前备份，签名不同于官方，不自动安装。
+
+基础能力来自Mangi-11/Eta，整合来源包括Oo0520/Eta-por；保留GPL、PolyForm与第三方适用材料，本次公开上传不等于混合来源许可审核完成或上游背书。原始完整构建输入归档、校验和和R8映射见Release附件。

@@ -19,9 +19,9 @@ import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.SpeechLifecycle
 import androidx.compose.runtime.getValue
@@ -31,7 +31,7 @@ import androidx.compose.runtime.setValue
 internal fun SpeechSynthesisScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val store = remember { SpeechSettingsStore(context, scope) }
+    val store = remember { SpeechSettingsStore(context, scope, synthesisOnly = true) }
     SpeechLifecycle { store.stop() }
     val settings = store.settings
     val ttsLabels = TtsProvider.entries.map { it.label() }

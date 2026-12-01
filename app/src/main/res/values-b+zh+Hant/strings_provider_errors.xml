@@ -65,4 +65,6 @@
     <string name="provider_param_field">欄位 %1$s</string>
     <string name="provider_param_custom_field">&lt;自訂欄位&gt;</string>
     <string name="provider_param_separator">；</string>
+    <string name="provider_api_key_contains_whitespace_warning">API Key 含有空格或換行，請檢查是否複製正確。</string>
+    <string name="provider_api_key_too_short_warning">API Key 可能過短，請檢查是否複製完整。</string>
 </resources>

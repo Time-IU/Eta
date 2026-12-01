@@ -19,12 +19,12 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.SpeechLifecycle
 import io.github.mangi.eta.ui.components.rememberSpeechPermission
@@ -34,20 +34,22 @@ import androidx.compose.runtime.getValue
 internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val store = remember { SpeechSettingsStore(context, scope) }
+    val store = remember { SpeechSettingsStore(context, scope, recognitionOnly = true) }
     SpeechLifecycle { store.stop() }
     val settings = store.settings
-    val asrLabels = AsrProvider.entries.map { it.label() }
+    val asrLabels = AsrProvider.selectable.map { it.label() }
     val asrNoteRes = when (settings.asr) {
         AsrProvider.QWEN_REALTIME, AsrProvider.DOUBAO -> R.string.speech_asr_note_streaming
         AsrProvider.QWEN_FLASH -> R.string.speech_asr_note_flash
         AsrProvider.QWEN_FILE -> R.string.speech_asr_note_file
         AsrProvider.MIMO -> R.string.speech_asr_note_mimo
         AsrProvider.DEEPSEEK -> R.string.speech_asr_note_deepseek
+        AsrProvider.SYSTEM -> R.string.speech_asr_note_system
+        AsrProvider.LOCAL, AsrProvider.QWEN3_LOCAL, AsrProvider.SHERPA_NCNN -> R.string.speech_asr_note_local
     }
     val showQwenLanguage = when (settings.asr) {
         AsrProvider.QWEN_REALTIME, AsrProvider.QWEN_FLASH, AsrProvider.QWEN_FILE -> true
-        AsrProvider.DOUBAO, AsrProvider.MIMO, AsrProvider.DEEPSEEK -> false
+        else -> false
     }
 
     ScaffoldPage(
@@ -75,10 +77,10 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
                         GlassDropdownPreference(
                             title = stringResource(R.string.speech_service_and_model),
                             items = asrLabels,
-                            selectedIndex = settings.asr.ordinal,
+                            selectedIndex = AsrProvider.selectable.indexOf(settings.asr.canonical),
                             backdrop = currentGlassOverlayBackdrop(),
                             onSelectedIndexChange = { index ->
-                                AsrProvider.entries.getOrNull(index)?.let { store.edit(settings.copy(asr = it)) }
+                                AsrProvider.selectable.getOrNull(index)?.let { store.edit(settings.copy(asr = it)) }
                             },
                         )
                     }
@@ -134,7 +136,7 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
 @Composable
 private fun SpeechResultSection(store: SpeechSettingsStore) {
     val settings = store.settings
-    val streaming = settings.asr == AsrProvider.QWEN_REALTIME || settings.asr == AsrProvider.DOUBAO
+    val supportsEndpoint = settings.recognitionEnabled
     val options = SpeechSettings.AUTO_SEND_SILENCE_OPTIONS
     val optionLabels = options.map { millis ->
         if (millis == 0) {
@@ -149,7 +151,7 @@ private fun SpeechResultSection(store: SpeechSettingsStore) {
 
     Column {
         SpeechGroupCard(title = stringResource(R.string.speech_group_result)) {
-            if (streaming) {
+            if (supportsEndpoint) {
                 GlassDropdownPreference(
                     title = stringResource(R.string.speech_auto_send_title),
                     items = optionLabels,
@@ -160,14 +162,16 @@ private fun SpeechResultSection(store: SpeechSettingsStore) {
                     },
                 )
             }
-            SwitchPreference(
+            if (settings.asr.isLocal) {
+                SpeechNote(stringResource(R.string.speech_asr_offline_refine))
+            } else SwitchPreference(
                 title = stringResource(R.string.speech_refine_title),
                 summary = stringResource(R.string.speech_refine_summary),
                 checked = settings.refineTranscript,
                 onCheckedChange = { store.edit(settings.copy(refineTranscript = it)) },
             )
         }
-        if (streaming) SpeechNote(stringResource(R.string.speech_auto_send_note))
+        if (supportsEndpoint) SpeechNote(stringResource(R.string.speech_auto_send_note))
     }
 }
 
@@ -203,5 +207,11 @@ private fun SpeechRecognitionTestSection(store: SpeechSettingsStore) {
             )
         }
         SpeechNote(stringResource(R.string.speech_test_note))
+        if (state.downloadAvailable) {
+            TextButton(
+                text = stringResource(R.string.voice_download_model),
+                onClick = store.recognition::downloadModel,
+            )
+        }
     }
 }

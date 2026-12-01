@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.model.provider.gemini
 
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import org.json.JSONArray
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -59,7 +60,15 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
                 if (!response.isSuccessful) throw AgentModelFailure.http(
                     response.code, response.peekBody(16_384).string(), includeParameterDetails = true,
                 )
-                val assistant = GeminiInteractionsStream(onEvent).read(response.body.byteStream(), runController)
+                val supportsSuggestions = request.purpose.allowsTools && config.usesHostedWebSearch
+                val previousAssistant = if (supportsSuggestions) {
+                    (request.messages.length() - 1 downTo 0).firstNotNullOfOrNull { index ->
+                        request.messages.optJSONObject(index)?.takeIf { it.optString("role") == "assistant" }
+                    }
+                } else null
+                val pendingSuggestions = previousAssistant?.let(GeminiEphemeralState::pendingSuggestions) ?: JSONArray()
+                val assistant = GeminiInteractionsStream(onEvent, pendingSuggestions, supportsSuggestions)
+                    .read(response.body.byteStream(), runController)
                 onEvent(ProviderEvent.Completed(assistant.optString("finish_reason")))
                 return ProviderResponse(assistant)
             }

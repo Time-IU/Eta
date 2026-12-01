@@ -26,6 +26,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.encodeToStream
@@ -38,7 +39,7 @@ internal object EtaBackupJsonStreams {
     const val MESSAGES = "messages"
     const val CHECKPOINTS = "contextCheckpoints"
     private val recordFields = setOf(CONVERSATIONS, MESSAGES, CHECKPOINTS)
-    private val knownFields = EtaBackupDocument.serializer().descriptor.let { descriptor ->
+    private val knownFields = serializer<EtaBackupDocument>().descriptor.let { descriptor ->
         (0 until descriptor.elementsCount).mapTo(mutableSetOf(), descriptor::getElementName)
     }
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = true }

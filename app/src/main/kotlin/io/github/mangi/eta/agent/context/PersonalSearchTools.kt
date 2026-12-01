@@ -20,7 +20,16 @@ internal object PersonalSearchTools {
             get() = AppStrings.get(titleRes, titleFallback)
 
         val description: String
-            get() = AppStrings.get(descriptionRes, descriptionFallback)
+            get() {
+                val localized = AppStrings.get(descriptionRes, descriptionFallback)
+                // Keep backend timing semantics explicit for the model as well as in the catalog.
+                return if (source == "todos") {
+                    "$localized ColorOS uses system-extracted records. On vivo, Atomic Notes to-dos are " +
+                        "filtered by last modification time; planned_time is the scheduled reminder time."
+                } else {
+                    localized
+                }
+            }
     }
 
     val searches =

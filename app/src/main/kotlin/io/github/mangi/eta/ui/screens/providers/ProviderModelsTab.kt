@@ -112,7 +112,7 @@ import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Tune
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -868,10 +868,17 @@ private fun ModelEditDialog(
     onSubmit: (Model) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    // Infer metadata only for non-native providers without an explicit capability
+    // record. Preserve the native Gemini request/override rules from custom.5.
+    val inferredCapabilities = remember(model.id, isNew) {
+        if (!nativeGemini && model.effectiveReasoningCapabilities == null) {
+            io.github.mangi.eta.data.model.ModelReasoningInference.infer(model.modelId)
+        } else null
+    }
     val initialCapabilities = when {
         vertexGemini -> GeminiModelCapabilities.resolveVertexReasoning(model)
         nativeGemini -> GeminiModelCapabilities.resolveReasoning(model)
-        else -> model.effectiveReasoningCapabilities
+        else -> model.effectiveReasoningCapabilities ?: inferredCapabilities
     }
     val displayNameState = remember(model.id, isNew) { TextFieldState(model.displayName) }
     val modelIdState = remember(model.id, isNew) { TextFieldState(model.modelId) }
@@ -886,13 +893,13 @@ private fun ModelEditDialog(
     }
     var reasoningOverrideActive by remember(model.id, isNew) {
         mutableStateOf(
-            model.reasoningOverride != null || model.reasoningCapabilitiesOverride != null
+            model.reasoningOverride != null || model.reasoningCapabilitiesOverride != null || inferredCapabilities != null
         )
     }
     var reasoningEnabled by remember(model.id, isNew) {
         mutableStateOf(
             if (nativeGemini) model.reasoningOverride ?: initialCapabilities?.supportedEfforts.orEmpty().isNotEmpty()
-            else model.supportsReasoning
+            else model.supportsReasoning || inferredCapabilities != null
         )
     }
     var selectedReasoningEfforts by remember(model.id, isNew) {

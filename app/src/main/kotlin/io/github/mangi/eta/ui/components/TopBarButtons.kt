@@ -1,8 +1,10 @@
 package io.github.mangi.eta.ui.components
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -10,6 +12,9 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiBackButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -26,10 +31,14 @@ fun TopBarBackButton(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
 ) {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiBackButton(onClick = onClick, modifier = modifier)
+        return
+    }
     GlassIconButton(
         onClick = onClick,
         backdrop = backdrop,
-        modifier = modifier,
+        modifier = modifier.clip(RoundedCornerShape(12.dp)),
     ) {
         Icon(
             imageVector = MiuixIcons.Glass.ChevronBackward,

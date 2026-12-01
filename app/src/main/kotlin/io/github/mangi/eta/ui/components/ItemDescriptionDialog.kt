@@ -16,6 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiNoticeDialog
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -34,6 +37,16 @@ internal fun ItemDescriptionDialog(
     if (show) {
         retainedTitle = title
         retainedDescription = description
+    }
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        CouiNoticeDialog(
+            visible = show,
+            title = retainedTitle,
+            message = retainedDescription,
+            confirmText = stringResource(R.string.action_close),
+            onDismissRequest = onDismiss,
+        )
+        return
     }
     GlassDialog(
         show = show,
@@ -69,3 +82,7 @@ internal fun ItemDescriptionDialog(
         }
     }
 }
+
+@Composable
+internal fun ItemDescriptionDialog(title: String, description: String, onDismiss: () -> Unit) =
+    ItemDescriptionDialog(show = true, title = title, description = description, onDismiss = onDismiss)

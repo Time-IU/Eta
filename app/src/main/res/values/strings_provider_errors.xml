@@ -65,4 +65,6 @@
     <string name="provider_param_field">field %1$s</string>
     <string name="provider_param_custom_field">&lt;custom field&gt;</string>
     <string name="provider_param_separator">; </string>
+    <string name="provider_api_key_contains_whitespace_warning">The API key contains spaces or line breaks. Check that it was copied correctly.</string>
+    <string name="provider_api_key_too_short_warning">The API key looks too short. Check that it was copied in full.</string>
 </resources>

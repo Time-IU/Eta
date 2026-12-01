@@ -40,6 +40,7 @@ import io.github.mangi.eta.agent.subagent.SubagentProfile
 import io.github.mangi.eta.agent.subagent.SubagentProfileCatalog
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.SubagentModelGrant
 import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
@@ -54,22 +55,25 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.filterGroups
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsDropdownPreference as GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -468,6 +472,7 @@ internal fun SubagentSettingsScreen(
         item(key = "config_group") {
             SmallTitle(stringResource(R.string.subagent_settings_group_general))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -497,9 +502,14 @@ internal fun SubagentSettingsScreen(
             }
         }
 
+        item(key = "advanced_subagent_settings") {
+            SubagentAdvancedSettings(subagentSettings, pickerState, subagentEnabled)
+        }
+
         item(key = "builtin_group") {
             SmallTitle(stringResource(R.string.subagent_settings_group_builtin))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -517,6 +527,7 @@ internal fun SubagentSettingsScreen(
         item(key = "custom_group") {
             SmallTitle(stringResource(R.string.subagent_settings_group_custom))
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -632,4 +643,158 @@ private fun SubagentProfileDetailContent(
             }
         }
     }
+}
+
+private enum class SubagentPolicyEditor { Parallel, Rounds, Failures, Authorized }
+
+@Composable
+private fun SubagentAdvancedSettings(
+    settings: SubagentSettings,
+    pickerState: AgentModelPickerUiState,
+    enabled: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    var editor by remember { mutableStateOf<SubagentPolicyEditor?>(null) }
+    var number by remember { mutableStateOf(TextFieldState()) }
+    var query by remember { mutableStateOf(TextFieldState()) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val models = pickerState.providerGroups.flatMap { it.models }
+    val idToApiId = models.associate { it.id to it.modelId }
+    fun canonical(id: String): String = idToApiId[id] ?: id
+    fun persist(next: SubagentSettings, close: Boolean = false) {
+        if (saving) return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                RuntimeConfigRepository.setSubagentSettings(next)
+                if (close) editor = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法保存子智能体配置，请重试"
+            } finally {
+                saving = false
+            }
+        }
+    }
+    val body: @Composable () -> Unit = {
+        listOf(
+            Triple(SubagentPolicyEditor.Parallel, "并行上限", settings.maxParallel),
+            Triple(SubagentPolicyEditor.Rounds, "单次轮次上限", settings.maxRounds),
+            Triple(SubagentPolicyEditor.Failures, "连续失败中止（0 为关闭）", settings.failureAbortThreshold),
+        ).forEach { (target, title, current) ->
+            SubagentPolicyPreference(title, current.toString(), enabled && !saving) {
+                number = TextFieldState(current.toString())
+                error = null
+                editor = target
+            }
+        }
+        SwitchPreference(
+            title = "允许主 Agent 为子智能体选择模型",
+            summary = "仅可选择已授权的模型",
+            checked = settings.allowModelSelection,
+            enabled = enabled && !saving,
+            onCheckedChange = { persist(settings.copy(allowModelSelection = it)) },
+        )
+        SubagentPolicyPreference(
+            "授权模型",
+            if (settings.effectiveGrants.isEmpty()) "尚未授权模型"
+            else "已授权 ${settings.effectiveGrants.size} 个模型",
+            enabled && settings.allowModelSelection && !saving,
+        ) {
+            selected = settings.effectiveGrants.map { canonical(it.modelId) }.toSet()
+            query = TextFieldState()
+            error = null
+            editor = SubagentPolicyEditor.Authorized
+        }
+        error?.let { Text(it, color = StatusError, modifier = Modifier.padding(16.dp)) }
+    }
+    SmallTitle("运行限制与模型授权")
+    Card(colors = settingsCardColors(), modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) { body() }
+    val active = editor
+    if (active != null) {
+        val authorized = active == SubagentPolicyEditor.Authorized
+        val range = when (active) {
+            SubagentPolicyEditor.Parallel -> 1..64
+            SubagentPolicyEditor.Rounds -> 1..200
+            else -> 0..50
+        }
+        val title = when (active) {
+            SubagentPolicyEditor.Parallel -> "并行上限"
+            SubagentPolicyEditor.Rounds -> "单次轮次上限"
+            SubagentPolicyEditor.Failures -> "连续失败中止"
+            SubagentPolicyEditor.Authorized -> "授权给主 Agent 的模型"
+        }
+        val confirm: () -> Unit = {
+            val next = if (authorized) {
+                // Retain existing per-model effort restrictions. Toggling a model
+                // must not silently expand an existing authorization grant.
+                val previous = settings.effectiveGrants.associateBy { canonical(it.modelId) }
+                settings.copy(
+                    allowedModelIds = selected.toList(),
+                    allowedGrants = selected.map { id ->
+                        SubagentModelGrant(id, previous[id]?.allowedEfforts.orEmpty())
+                    },
+                )
+            } else {
+                val value = number.text.toString().trim().toIntOrNull()
+                if (value == null || value !in range) null else when (active) {
+                    SubagentPolicyEditor.Parallel -> settings.copy(maxParallel = value)
+                    SubagentPolicyEditor.Rounds -> settings.copy(maxRounds = value)
+                    else -> settings.copy(failureAbortThreshold = value)
+                }
+            }
+            if (next != null) persist(next, close = true)
+        }
+        val content: @Composable () -> Unit = {
+            if (authorized) {
+                GlassTextField(state = query, label = "搜索模型或服务商", lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
+                TextButton(text = "清空授权", enabled = !saving, onClick = { selected = emptySet() })
+                val groups = pickerState.filterGroups(query.text.toString())
+                groups.forEach { group ->
+                    group.models.forEach { model ->
+                        val checked = model.modelId in selected
+                        val toggle: (Boolean) -> Unit = { value ->
+                            selected = if (value) selected + model.modelId else selected - model.modelId
+                        }
+                        SwitchPreference(title = model.displayName,
+                            summary = "${group.providerName} · ${model.modelId}",
+                            checked = checked, enabled = !saving, onCheckedChange = toggle)
+                    }
+                }
+                val validIds = models.map { it.modelId }.toSet()
+                val invalid = selected - validIds
+                if (invalid.isNotEmpty()) {
+                    TextButton(text = "清理 ${invalid.size} 个失效授权", enabled = !saving,
+                        onClick = { selected = selected - invalid })
+                }
+            } else {
+                val label = "允许范围：${range.first}–${range.last}"
+                GlassTextField(state = number, label = label, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
+            }
+            error?.let { Text(it, color = StatusError) }
+        }
+        val canSave = !saving && (authorized || number.text.toString().trim().toIntOrNull()?.let { it in range } == true)
+        val dismiss: () -> Unit = { if (!saving) editor = null }
+        GlassDialog(
+            show = true,
+            backdrop = currentGlassOverlayBackdrop(),
+            title = title,
+            onDismissRequest = dismiss,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp)) {
+                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
+                DialogActions(confirmText = stringResource(R.string.action_save), confirmEnabled = canSave,
+                    cancelEnabled = !saving, onCancel = dismiss, onConfirm = confirm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubagentPolicyPreference(title: String, summary: String, enabled: Boolean, onClick: () -> Unit) {
+    ArrowPreference(title = title, summary = summary, enabled = enabled, onClick = onClick)
 }

@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.runtime.ipc
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Bundle
 import android.os.Parcel
 import android.util.Base64
 import io.github.mangi.eta.agent.media.AgentImageCodec
@@ -23,19 +24,70 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import io.github.mangi.eta.agent.runtime.AgentRuntimeSession
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.runtime.archive.recoveryProjection
-import io.github.mangi.eta.agent.runtime.archive.replayProjection
+import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
+import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [34, 36])
 class AgentRuntimeWireTest {
     @Test
-    fun legacySearchSuggestionsEventsAreIgnoredAndBlockSourcesRoundTrip() {
+    fun generationDurationSurvivesBundlesArchivesAndOldEventsWithoutTiming() {
+        val event = AgentEvent.UsageReceived(
+            2, AgentTokenUsage(contextTokens = 1200, outputTokens = 80, requestDurationMs = 2000),
+        )
+        val bundle = AgentRuntimeWire.eventToBundle(event)
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(bundle))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+        bundle.remove("usage_duration_ms")
+        assertNull((AgentRuntimeWire.eventFromBundle(bundle) as AgentEvent.UsageReceived).usage.requestDurationMs)
+    }
+
+    @Test
+    fun scheduledAndVivoArchivesShareVirtualScreenOwnersWithImportedEtaRuns() {
+        val config = AgentModelClient.ModelConfig(
+            baseUrl = "https://example.invalid", apiKey = "fixture", model = "fixture", systemPrompt = "",
+        )
+        val payload = AgentExternalArchivePayload(userText = "操作应用", conversationKey = "session", title = "fixture")
+        for (source in listOf("vivo", AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE)) {
+            val handoff = AgentRuntimeWire.EntryHandoff("one", source, payload.toJson())
+            val request = AgentRuntimeWire.RunRequest("one", "操作应用", config, emptyList(), handoff = handoff)
+            val restored = AgentRuntimeWire.runRequestFromBundle(AgentRuntimeWire.toLegacyBundle(request))
+            val archiveId = AgentConversationIdentity.archiveConversationId(source, payload.conversationKey)
+            val imported = request.copy(
+                runId = "two",
+                handoff = AgentRuntimeWire.EntryHandoff("two", AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE, archiveId),
+            )
+            assertEquals(handoff, restored.handoff)
+            assertEquals(archiveId, restored.virtualScreenOwner)
+            assertEquals(archiveId, imported.virtualScreenOwner)
+            assertEquals(archiveId, imported.copy(runId = "three").virtualScreenOwner)
+        }
+    }
+
+    @Test
+    fun historyTrimmingSurvivesIpcAndArchiveWithoutRequiringVirtualScreenMetadata() {
+        val event = AgentEvent.HistoryTrimmed(omittedMessages = 6, omittedUserRounds = 2)
+        val bundle = AgentRuntimeWire.eventToBundle(event, virtualScreen = false)
+        assertEquals(false, AgentRuntimeWire.eventVirtualScreenFromBundle(bundle))
+        assertEquals(event, AgentRuntimeWire.eventFromBundle(bundle))
+        assertNull(AgentRuntimeWire.eventVirtualScreenFromBundle(AgentRuntimeWire.eventToBundle(event)))
+        assertEquals(event, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(event)))
+    }
+
+    @Test
+    fun searchSuggestionsRoundTripOnlyThroughLiveIpcAndBlockSourcesStayDurable() {
+        val legacy = Bundle().apply {
+            putString("type", "search_suggestions")
+            putInt("round", 2)
+            putInt("index", 4)
+            putString("html", "<div>忽略</div>")
+        }
+        assertEquals(AgentEvent.SearchSuggestions(2, 4, "<div>忽略</div>"), AgentRuntimeWire.eventFromBundle(legacy))
         assertNull(AgentEventJsonCodec.decode("""{"type":"search_suggestions","round":2,"index":4,"html":"忽略"}"""))
         val sources = listOf(
             io.github.mangi.eta.agent.model.format.CitationSource("https://example.com/a", "来源 A"),

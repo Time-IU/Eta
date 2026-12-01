@@ -64,8 +64,9 @@ import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -210,6 +211,7 @@ internal fun SharedFoldersScreen(
     ) {
         item(key = "mounts-card") {
             Card(
+                colors = settingsCardColors(),
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(top = 8.dp, bottom = 12.dp),
@@ -271,6 +273,7 @@ internal fun SharedFoldersScreen(
         notice?.let { message ->
             item(key = "notice-card") {
                 Card(
+                    colors = settingsCardColors(),
                     modifier = Modifier
                         .animateItem()
                         .padding(horizontal = 12.dp)

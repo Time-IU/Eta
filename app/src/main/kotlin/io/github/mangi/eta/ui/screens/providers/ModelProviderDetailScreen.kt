@@ -44,6 +44,7 @@ import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.withId
 import io.github.mangi.eta.data.model.withModels
@@ -65,7 +66,7 @@ import io.github.mangi.eta.ui.navigation.NewProviderType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -78,7 +79,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -209,7 +210,7 @@ internal fun ModelProviderDetailScreen(
                 )
             }
         },
-    ) { paddingValues, _, sidePadding ->
+    ) { paddingValues, miuixScrollBehavior, sidePadding ->
         val topPadding = paddingValues.calculateTopPadding()
         Box(
             modifier = Modifier
@@ -223,7 +224,7 @@ internal fun ModelProviderDetailScreen(
                     onDraftChange = { configDraft = it },
                     scope = scope,
                     isNew = true,
-                    scrollBehavior = configScrollBehavior,
+                    scrollBehavior = miuixScrollBehavior?.let { configScrollBehavior },
                     contentSidePadding = sidePadding,
                     contentTopPadding = topPadding,
                     listState = configListState,
@@ -245,7 +246,7 @@ internal fun ModelProviderDetailScreen(
                             onDraftChange = { configDraft = it },
                             scope = scope,
                             isNew = false,
-                            scrollBehavior = configScrollBehavior,
+                            scrollBehavior = miuixScrollBehavior?.let { configScrollBehavior },
                             contentSidePadding = sidePadding,
                             contentTopPadding = topPadding,
                             listState = configListState,
@@ -255,7 +256,7 @@ internal fun ModelProviderDetailScreen(
                         1 -> ProviderModelsTab(
                             provider = initial,
                             scope = scope,
-                            scrollBehavior = modelsScrollBehavior,
+                            scrollBehavior = miuixScrollBehavior?.let { modelsScrollBehavior },
                             contentSidePadding = sidePadding,
                             contentTopPadding = topPadding,
                             listState = modelsListState,

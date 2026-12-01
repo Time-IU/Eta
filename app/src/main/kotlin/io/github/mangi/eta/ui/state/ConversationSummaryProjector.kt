@@ -43,6 +43,9 @@ internal class ConversationSummaryProjector(
         pinnedIds: Set<String>,
         searchQuery: String,
         persistedSearchMatches: Set<String>,
+        previews: Map<String, String> = emptyMap(),
+        categoryIds: Map<String, String> = emptyMap(),
+        categoryNames: Map<String, String> = emptyMap(),
     ): List<ConversationSummaryUi> {
         val summaries = conversationsById.entries
             .sortedWith(
@@ -77,7 +80,7 @@ internal class ConversationSummaryProjector(
                             R.string.conversation_preview_tool_call,
                             lastMessage.toolName,
                         )
-                        else -> appContext.getString(R.string.conversation_preview_empty)
+                        else -> previews[id] ?: appContext.getString(R.string.conversation_preview_empty)
                     }.take(MAX_PREVIEW_CHARS),
                     timeLabel = if (state.isStreaming) {
                         appContext.getString(R.string.time_now)
@@ -97,6 +100,8 @@ internal class ConversationSummaryProjector(
                     isPinned = id in pinnedIds,
                     characterName = state.roleplay?.characterName ?: state.conversationCharacterName,
                     characterAvatarPath = state.roleplay?.avatarPath ?: state.conversationCharacterAvatarPath,
+                    categoryId = categoryIds[id],
+                    categoryName = categoryIds[id]?.let(categoryNames::get),
                     isActiveRun = state.isStreaming,
                     runStatus = when (guiStatus(id)) {
                         GuiControlStatus.Waiting -> appContext.getString(R.string.run_waiting_for_gui)

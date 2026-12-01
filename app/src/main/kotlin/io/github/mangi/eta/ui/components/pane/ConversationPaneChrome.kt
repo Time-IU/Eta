@@ -61,6 +61,10 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.theme.CouiTheme
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -133,12 +137,14 @@ internal object ConversationPanelMetrics {
 /**
  * 侧栏与外层推移容器共用的背景色。
  *
- * 浅色下保持与设置页一致的温和浅底（surface），使卡片层次分明；
- * 深色下使用抬升表面色（surface 与 surfaceContainer 插值），
- * 确保侧栏与右侧聊天黑底之间边界清晰。
+ * COUI 使用专用浅底与深灰抬升表面，Miuix 保持原有 surface 插值；
+ * 与卡片底色分层，确保侧栏与右侧聊天黑底之间边界清晰。
  */
 @Composable
 internal fun conversationPaneContainerColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        return if (CouiTheme.isDark) Color(0xFF16171B) else CouiPageDefaults.themeColors(false).background
+    }
     val colors = MiuixTheme.colorScheme
     return if (colors.surface.luminance() > 0.5f) {
         colors.surface
@@ -148,11 +154,46 @@ internal fun conversationPaneContainerColor(): Color {
 }
 
 @Composable
-internal fun conversationPaneCardColor(): Color = MiuixTheme.colorScheme.surfaceContainer
+internal fun conversationPaneCardColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        return if (CouiTheme.isDark) Color(0xFF212328) else Color.White
+    }
+    return MiuixTheme.colorScheme.surfaceContainer
+}
 
 @Composable
-internal fun conversationPaneEdgeBorderColor(): Color =
-    MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.42f)
+internal fun conversationPaneEdgeBorderColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        return if (CouiTheme.isDark) Color(0x24FFFFFF) else Color(0x18000000)
+    }
+    return MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.42f)
+}
+
+@Composable
+internal fun conversationPaneCardDividerColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        return if (CouiTheme.isDark) Color(0x26FFFFFF) else Color(0x1A000000)
+    }
+    return MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.45f)
+}
+
+@Composable
+internal fun conversationPanePrimaryTextColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        return CouiPageDefaults.themeColors(CouiTheme.isDark).title
+    }
+    return MiuixTheme.colorScheme.onSurface
+}
+
+@Composable
+internal fun conversationPaneSummaryTextColor(): Color {
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        val colors = CouiPageDefaults.themeColors(CouiTheme.isDark)
+        // 轻抬次级文字对比度，不覆盖 COUI 日夜主题的基础文本色。
+        return lerp(colors.summary, colors.title, 0.15f)
+    }
+    return MiuixTheme.colorScheme.onSurfaceVariantSummary
+}
 
 @Composable
 internal fun ConversationPaneTopBar(

@@ -57,6 +57,15 @@ internal sealed interface AgentEvent {
         }
     }
 
+    /** 请求侧裁掉了最老轮次：只在本次请求里生效，界面与数据库都不删。 */
+    data class HistoryTrimmed(
+        val omittedMessages: Int,
+        val omittedUserRounds: Int,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "history_trimmed rounds=$omittedUserRounds, messages=$omittedMessages"
+    }
+
     data class RunStarted(
         val initialImages: Int,
         val initialImageBytes: Int,
@@ -143,6 +152,10 @@ internal sealed interface AgentEvent {
             "assistant_block_end round=$round, kind=$kind, index=$index, " +
                 "name=${name.toSafeLogToken()}, chars=$contentChars" +
                 if (sources.isNotEmpty()) ", sources=${sources.size}" else ""
+    }
+
+    data class SearchSuggestions(val round: Int, val index: Int, val html: String) : AgentEvent {
+        override fun toLogLine(): String = "search_suggestions round=$round, index=$index, chars=${html.length}"
     }
 
     data class AssistantReceived(

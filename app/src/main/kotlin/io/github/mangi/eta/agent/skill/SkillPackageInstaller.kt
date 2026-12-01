@@ -7,21 +7,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.security.MessageDigest
-import java.text.Normalizer
-import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipException
-import java.util.zip.ZipInputStream
-
-data class SkillPackageLimits(
-    val maxArchiveBytes: Long = 32L * 1024L * 1024L,
-    val maxExtractedBytes: Long = 128L * 1024L * 1024L,
-    val maxSingleFileBytes: Long = 32L * 1024L * 1024L,
-    val maxSkillFileBytes: Long = 512L * 1024L,
-    val maxEntries: Int = 2_048,
-    val maxPathDepth: Int = 16,
-)
 
 /**
  * Skill ZIP 安装器。
@@ -154,10 +141,12 @@ class SkillPackageInstaller internal constructor(
         selectedPaths: List<String>,
         replaceUserSkills: Boolean = false,
         expectedReplacementIds: Set<String> = emptySet(),
+        enabledById: Map<String, Boolean> = emptyMap(),
         isCancelled: () -> Boolean = { false },
     ): SkillInstallResult {
         val selectedPathsSnapshot = selectedPaths.toList()
         val expectedIdsSnapshot = expectedReplacementIds.toSet()
+        val enabledSnapshot = enabledById.toMap()
         return withArchive(openStream, isCancelled) { operation, extractedRoot ->
             if (selectedPathsSnapshot.isEmpty()) {
                 fail(
@@ -203,6 +192,9 @@ class SkillPackageInstaller internal constructor(
             }
             rejectNestedCandidateSelections(selected, allCandidates)
             val selectedIds = selected.mapTo(linkedSetOf()) { it.id }
+            if (enabledSnapshot.keys.any { it !in selectedIds }) {
+                fail(SkillInstallErrorCode.INVALID_SELECTION, "enabled state includes an unselected Skill")
+            }
             if (replaceUserSkills) {
                 if (expectedIdsSnapshot.isEmpty() || selectedIds != expectedIdsSnapshot) {
                     fail(
@@ -226,6 +218,7 @@ class SkillPackageInstaller internal constructor(
                 operation = operation,
                 candidates = selected,
                 replaceUserSkills = replaceUserSkills,
+                enabledById = enabledSnapshot,
                 isCancelled = isCancelled,
                 conflictArchiveSha256 = null,
             )
@@ -236,6 +229,7 @@ class SkillPackageInstaller internal constructor(
         operation: ArchiveOperation,
         candidates: List<PreparedCandidate>,
         replaceUserSkills: Boolean,
+        enabledById: Map<String, Boolean> = emptyMap(),
         isCancelled: () -> Boolean,
         conflictArchiveSha256: String?,
     ): SkillInstallResult = indexService.withMutationLock {
@@ -244,6 +238,7 @@ class SkillPackageInstaller internal constructor(
             operation,
             candidates,
             replaceUserSkills,
+            enabledById,
             isCancelled,
             conflictArchiveSha256,
         )
@@ -253,6 +248,7 @@ class SkillPackageInstaller internal constructor(
         operation: ArchiveOperation,
         candidates: List<PreparedCandidate>,
         replaceUserSkills: Boolean,
+        enabledById: Map<String, Boolean>,
         isCancelled: () -> Boolean,
         conflictArchiveSha256: String?,
     ): SkillInstallResult {
@@ -363,7 +359,7 @@ class SkillPackageInstaller internal constructor(
                 directoryMover.move(candidate.directory, target)
                 recoveryJournal.markNewTargetCommitted(candidate.id)
             }
-            indexService.registerInstalledUserSkills(candidates.map { it.id })
+            indexService.registerInstalledUserSkills(candidates.map { it.id }, enabledById)
             recoveryJournal.clear()
         } catch (error: Exception) {
             val journalExists = Files.exists(
@@ -478,7 +474,7 @@ class SkillPackageInstaller internal constructor(
                     "SKILL.md 必须是 UTF-8 文本",
                 ),
             )
-        val frontmatter = strictFrontmatter(raw)
+        val frontmatter = SkillPackagePolicy.strictFrontmatter(raw)
             ?: fail(
                 SkillInstallErrorCode.INVALID_SKILL,
                 AppStrings.get(
@@ -512,300 +508,17 @@ class SkillPackageInstaller internal constructor(
         return ValidatedSkillMetadata(name = name, description = description)
     }
 
-    private fun strictFrontmatter(raw: String): String? {
-        val firstLineEnd = raw.indexOf('\n')
-        if (firstLineEnd < 0 || raw.substring(0, firstLineEnd).trimEnd('\r') != "---") return null
-        var lineStart = firstLineEnd + 1
-        while (lineStart <= raw.length) {
-            val lineEnd = raw.indexOf('\n', lineStart).let { if (it < 0) raw.length else it }
-            if (raw.substring(lineStart, lineEnd).trimEnd('\r') == "---") {
-                return raw.substring(firstLineEnd + 1, lineStart).trimEnd('\r', '\n')
-            }
-            if (lineEnd == raw.length) break
-            lineStart = lineEnd + 1
-        }
-        return null
-    }
-
     private fun repositoryContentRoot(extractedRoot: File): File {
         val children = extractedRoot.listFiles().orEmpty()
         return children.singleOrNull()?.takeIf { it.isDirectory } ?: extractedRoot
     }
 
     private fun normalizeSelectionPath(raw: String): String {
-        val value = raw.trim().removeSuffix("/")
-        if (value == ".") return value
-        val segments = validateRelativePath(value, SkillInstallErrorCode.INVALID_SELECTION)
-        return segments.joinToString("/")
-    }
-
-    private fun extractArchive(
-        archiveFile: File,
-        targetRoot: File,
-        isCancelled: () -> Boolean,
-    ) {
-        if (!targetRoot.mkdir()) {
-            fail(
-                SkillInstallErrorCode.IO_ERROR,
-                AppStrings.get(
-                    R.string.skill_i18n_create_zip_staging_dir_failed,
-                    "无法创建 ZIP 暂存目录",
-                ),
+        return SkillPackagePolicy.normalizeSelectionPath(raw)
+            ?: fail(
+                SkillInstallErrorCode.INVALID_SELECTION,
+                AppStrings.get(R.string.skill_i18n_unsafe_relative_path, "路径不是安全的相对路径"),
             )
-        }
-        val pathKinds = linkedMapOf<String, Boolean>()
-        var entryCount = 0
-        var extractedBytes = 0L
-        ZipInputStream(archiveFile.inputStream().buffered()).use { zip ->
-            while (true) {
-                checkCancelled(isCancelled)
-                val entry = zip.nextEntry ?: break
-                entryCount += 1
-                if (entryCount > limits.maxEntries) {
-                    fail(
-                        SkillInstallErrorCode.TOO_MANY_ENTRIES,
-                        AppStrings.get(
-                            R.string.skill_i18n_zip_too_many_entries,
-                            "ZIP 条目数超过 %1\$d 个",
-                            limits.maxEntries,
-                        ),
-                    )
-                }
-                val normalizedName = entry.name.removeSuffix("/")
-                val segments = validateRelativePath(
-                    normalizedName,
-                    SkillInstallErrorCode.UNSAFE_ENTRY_PATH,
-                )
-                if (segments.size > limits.maxPathDepth) {
-                    fail(
-                        SkillInstallErrorCode.ENTRY_PATH_TOO_DEEP,
-                        AppStrings.get(
-                            R.string.skill_i18n_zip_entry_path_too_deep,
-                            "ZIP 条目路径层级超过 %1\$d 层",
-                            limits.maxPathDepth,
-                        ),
-                    )
-                }
-                val relativePath = segments.joinToString("/")
-                val collisionKey = collisionKey(relativePath)
-                if (pathKinds.containsKey(collisionKey)) {
-                    fail(
-                        SkillInstallErrorCode.DUPLICATE_ENTRY,
-                        AppStrings.get(
-                            R.string.skill_i18n_zip_duplicate_entry,
-                            "ZIP 包含重复条目：%1\$s",
-                            relativePath,
-                        ),
-                    )
-                }
-                val ancestorKeys = segments.indices.drop(1).map { index ->
-                    collisionKey(segments.take(index).joinToString("/"))
-                }
-                if (ancestorKeys.any { pathKinds[it] == false }) {
-                    fail(
-                        SkillInstallErrorCode.DUPLICATE_ENTRY,
-                        AppStrings.get(
-                            R.string.skill_i18n_zip_entry_file_dir_conflict,
-                            "ZIP 条目存在文件与目录冲突：%1\$s",
-                            relativePath,
-                        ),
-                    )
-                }
-                if (!entry.isDirectory && pathKinds.keys.any { it.startsWith("$collisionKey/") }) {
-                    fail(
-                        SkillInstallErrorCode.DUPLICATE_ENTRY,
-                        AppStrings.get(
-                            R.string.skill_i18n_zip_entry_file_dir_conflict,
-                            "ZIP 条目存在文件与目录冲突：%1\$s",
-                            relativePath,
-                        ),
-                    )
-                }
-                pathKinds[collisionKey] = entry.isDirectory
-
-                val target = File(targetRoot, relativePath)
-                ensureWithin(targetRoot, target)
-                if (entry.isDirectory) {
-                    if (!target.mkdirs() && !target.isDirectory) {
-                        fail(
-                            SkillInstallErrorCode.IO_ERROR,
-                            AppStrings.get(
-                                R.string.skill_i18n_create_zip_dir_failed,
-                                "无法创建 ZIP 目录",
-                            ),
-                        )
-                    }
-                    if (zip.read() != -1) {
-                        fail(
-                            SkillInstallErrorCode.INVALID_ARCHIVE,
-                            AppStrings.get(
-                                R.string.skill_i18n_zip_dir_entry_has_data,
-                                "ZIP 目录条目包含数据",
-                            ),
-                        )
-                    }
-                } else {
-                    if (entry.size > limits.maxSingleFileBytes) {
-                        fail(
-                            SkillInstallErrorCode.ENTRY_TOO_LARGE,
-                            AppStrings.get(
-                                R.string.skill_i18n_zip_single_file_too_large,
-                                "ZIP 单个文件超过 %1\$d 字节限制",
-                                limits.maxSingleFileBytes,
-                            ),
-                        )
-                    }
-                    target.parentFile?.let { parent ->
-                        if (!parent.mkdirs() && !parent.isDirectory) {
-                            fail(
-                                SkillInstallErrorCode.IO_ERROR,
-                                AppStrings.get(
-                                    R.string.skill_i18n_create_zip_parent_dir_failed,
-                                    "无法创建 ZIP 文件目录",
-                                ),
-                            )
-                        }
-                    }
-                    var fileBytes = 0L
-                    target.outputStream().buffered().use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            checkCancelled(isCancelled)
-                            val count = zip.read(buffer)
-                            if (count < 0) break
-                            fileBytes += count
-                            extractedBytes += count
-                            if (fileBytes > limits.maxSingleFileBytes) {
-                                fail(
-                                    SkillInstallErrorCode.ENTRY_TOO_LARGE,
-                                    AppStrings.get(
-                                        R.string.skill_i18n_zip_single_file_too_large,
-                                        "ZIP 单个文件超过 %1\$d 字节限制",
-                                        limits.maxSingleFileBytes,
-                                    ),
-                                )
-                            }
-                            if (extractedBytes > limits.maxExtractedBytes) {
-                                fail(
-                                    SkillInstallErrorCode.EXTRACTED_CONTENT_TOO_LARGE,
-                                    AppStrings.get(
-                                        R.string.skill_i18n_zip_extracted_too_large,
-                                        "ZIP 解压内容超过 %1\$d 字节限制",
-                                        limits.maxExtractedBytes,
-                                    ),
-                                )
-                            }
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                }
-                zip.closeEntry()
-            }
-        }
-        if (entryCount == 0) {
-            fail(
-                SkillInstallErrorCode.INVALID_ARCHIVE,
-                AppStrings.get(
-                    R.string.skill_i18n_zip_empty_or_invalid,
-                    "ZIP 为空或格式无效",
-                ),
-            )
-        }
-    }
-
-    private fun materializeArchive(
-        openStream: () -> InputStream,
-        target: File,
-        isCancelled: () -> Boolean,
-    ): String {
-        var total = 0L
-        val digest = MessageDigest.getInstance("SHA-256")
-        checkCancelled(isCancelled)
-        openStream().use { input ->
-            target.outputStream().buffered().use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    checkCancelled(isCancelled)
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    if (total > limits.maxArchiveBytes) {
-                        fail(
-                            SkillInstallErrorCode.ARCHIVE_TOO_LARGE,
-                            AppStrings.get(
-                                R.string.skill_i18n_zip_archive_too_large,
-                                "ZIP 压缩包超过 %1\$d 字节限制",
-                                limits.maxArchiveBytes,
-                            ),
-                        )
-                    }
-                    digest.update(buffer, 0, count)
-                    output.write(buffer, 0, count)
-                }
-            }
-        }
-        if (total == 0L) {
-            fail(
-                SkillInstallErrorCode.INVALID_ARCHIVE,
-                AppStrings.get(R.string.skill_i18n_zip_empty, "ZIP 为空"),
-            )
-        }
-        return digest.digest().joinToString(separator = "") { byte ->
-            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-        }
-    }
-
-    private fun validateRelativePath(
-        raw: String,
-        errorCode: SkillInstallErrorCode,
-    ): List<String> {
-        if (
-            raw.isBlank() || raw.startsWith('/') || raw.startsWith('\\') ||
-            WINDOWS_DRIVE_PREFIX.containsMatchIn(raw) || raw.contains('\\') || raw.contains('\u0000') ||
-            raw.any { it.isISOControl() }
-        ) {
-            fail(
-                errorCode,
-                AppStrings.get(
-                    R.string.skill_i18n_unsafe_relative_path,
-                    "路径不是安全的相对路径",
-                ),
-            )
-        }
-        val segments = raw.split('/')
-        if (
-            segments.any { segment ->
-                segment.isBlank() || segment == "." || segment == ".." ||
-                    segment.length > MAX_PATH_SEGMENT_LENGTH
-            }
-        ) {
-            fail(
-                errorCode,
-                AppStrings.get(
-                    R.string.skill_i18n_invalid_path_segment,
-                    "路径包含非法层级",
-                ),
-            )
-        }
-        return segments
-    }
-
-    private fun collisionKey(path: String): String = Normalizer
-        .normalize(path, Normalizer.Form.NFC)
-        .lowercase(Locale.ROOT)
-
-    private fun ensureWithin(root: File, target: File) {
-        val rootPath = root.canonicalFile.toPath()
-        val targetPath = target.canonicalFile.toPath()
-        if (!targetPath.startsWith(rootPath) || targetPath == rootPath) {
-            fail(
-                SkillInstallErrorCode.UNSAFE_ENTRY_PATH,
-                AppStrings.get(
-                    R.string.skill_i18n_zip_entry_escapes_staging,
-                    "ZIP 条目试图写出暂存目录",
-                ),
-            )
-        }
     }
 
     private fun withArchive(
@@ -826,10 +539,12 @@ class SkillPackageInstaller internal constructor(
         val operation = ArchiveOperation(operationDir)
         return try {
             val archiveFile = File(operationDir, "package.zip")
-            operation.archiveSha256 = materializeArchive(openStream, archiveFile, isCancelled)
+            operation.archiveSha256 = SkillArchiveSource.materialize(openStream, archiveFile, limits, isCancelled)
             val extractedRoot = File(operationDir, "extracted")
-            extractArchive(archiveFile, extractedRoot, isCancelled)
+            SkillArchiveExtractor(limits).extract(archiveFile, extractedRoot, isCancelled)
             block(operation, extractedRoot)
+        } catch (error: SkillArchiveExtractionException) {
+            SkillInstallResult.Failure(error.error)
         } catch (error: SkillInstallException) {
             SkillInstallResult.Failure(error.error)
         } catch (_: SkillRecoveryRequiredException) {
@@ -897,10 +612,12 @@ class SkillPackageInstaller internal constructor(
             )
         return try {
             val archiveFile = File(operationDir, "package.zip")
-            materializeArchive(openStream, archiveFile, isCancelled)
+            SkillArchiveSource.materialize(openStream, archiveFile, limits, isCancelled)
             val extractedRoot = File(operationDir, "extracted")
-            extractArchive(archiveFile, extractedRoot, isCancelled)
+            SkillArchiveExtractor(limits).extract(archiveFile, extractedRoot, isCancelled)
             block(extractedRoot)
+        } catch (error: SkillArchiveExtractionException) {
+            SkillArchiveInspectionResult.Failure(error.error)
         } catch (error: SkillInstallException) {
             SkillArchiveInspectionResult.Failure(error.error)
         } catch (_: ZipException) {
@@ -997,9 +714,7 @@ class SkillPackageInstaller internal constructor(
         const val SKILL_FILE_NAME = "SKILL.md"
         const val MAX_SKILL_NAME_LENGTH = 64
         const val MAX_SKILL_DESCRIPTION_LENGTH = 1_024
-        const val MAX_PATH_SEGMENT_LENGTH = 255
         val SKILL_NAME_REGEX = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
-        val WINDOWS_DRIVE_PREFIX = Regex("^[A-Za-z]:")
         val SHA_256_REGEX = Regex("^[a-f0-9]{64}$")
     }
 }

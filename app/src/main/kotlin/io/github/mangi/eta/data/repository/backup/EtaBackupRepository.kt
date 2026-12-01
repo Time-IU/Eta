@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.repository.backup
 
 import android.content.Context
 import androidx.room.withTransaction
+import io.github.mangi.eta.data.db.ConversationCategoryEntity
 import io.github.mangi.eta.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.ConversationMessageEntity
@@ -27,6 +28,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.serializer
 import java.io.InputStream
 import java.io.OutputStream
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
@@ -48,6 +50,8 @@ internal data class EtaBackupDocument(
     val conversations: List<ConversationEntity> = emptyList(),
     val messages: List<ConversationMessageEntity> = emptyList(),
     val contextCheckpoints: List<ConversationContextCheckpointEntity> = emptyList(),
+    /** #002：分类表与会话归属一起备份，避免恢复后会话指向不存在的分类而显示未分类。 */
+    val conversationCategories: List<ConversationCategoryEntity> = emptyList(),
     val conversationState: ConversationStateEntity? = null,
     val memoryMd: String = "",
     val roleplay: CharacterBackupData? = null,
@@ -98,12 +102,18 @@ internal object EtaBackupRepository {
                     writer.value("format", String.serializer(), EtaBackupDocument.FORMAT)
                     writer.value("schemaVersion", Int.serializer(), EtaBackupDocument.SCHEMA_VERSION)
                     writer.value("exportedAt", Long.serializer(), System.currentTimeMillis())
-                    writer.value("providers", ListSerializer(EtaBackupProvider.serializer()), providers)
+                    writer.value("providers", ListSerializer(serializer<EtaBackupProvider>()), providers)
                     writer.value("catalogRevision", Int.serializer(), catalogRevision)
                     writer.value("selectedProviderId", String.serializer().nullable, settings.selectedProviderId)
                     writer.value("selectedModelId", String.serializer().nullable, settings.selectedModelId)
-                    writer.value("conversationState", ConversationStateEntity.serializer().nullable, dao.state())
+                    writer.value("conversationState", serializer<ConversationStateEntity>().nullable, dao.state())
                     writer.value("memoryMd", String.serializer(), memory)
+                    // #002：分类数量很小，直接放 header，不进记录流。
+                    writer.value(
+                        "conversationCategories",
+                        ListSerializer(serializer<ConversationCategoryEntity>()),
+                        dao.categories(),
+                    )
                     val boundAvatars = linkedMapOf<String, String?>()
                     var conversationCount = 0
                     var messageCount = 0
@@ -111,7 +121,7 @@ internal object EtaBackupRepository {
                     writer.beginArray(EtaBackupJsonStreams.CONVERSATIONS)
                     exportRows({ dao.conversationEntityRowsPage(EXPORT_PAGE_SIZE, it) }) { raw ->
                         val row = dao.restoreConversation(raw)
-                        writer.record(ConversationEntity.serializer(), row)
+                        writer.record(serializer<ConversationEntity>(), row)
                         CharacterBackupTransfer.avatarReference(row)?.let { (id, avatar) ->
                             if (id !in boundAvatars) boundAvatars[id] = avatar
                         }
@@ -121,19 +131,19 @@ internal object EtaBackupRepository {
                     phase = "export_messages"
                     writer.beginArray(EtaBackupJsonStreams.MESSAGES)
                     exportRows({ dao.allMessageRowsPage(EXPORT_PAGE_SIZE, it) }) { raw ->
-                        writer.record(ConversationMessageEntity.serializer(), dao.restoreMessage(raw))
+                        writer.record(serializer<ConversationMessageEntity>(), dao.restoreMessage(raw))
                         messageCount++
                     }
                     writer.endArray()
                     phase = "export_checkpoints"
                     writer.beginArray(EtaBackupJsonStreams.CHECKPOINTS)
                     exportRows({ dao.contextCheckpointRowsPage(EXPORT_PAGE_SIZE, it) }) { raw ->
-                        writer.record(ConversationContextCheckpointEntity.serializer(), dao.restoreCheckpoint(raw))
+                        writer.record(serializer<ConversationContextCheckpointEntity>(), dao.restoreCheckpoint(raw))
                     }
                     writer.endArray()
                     phase = "export_roleplay"
                     val roleplay = CharacterBackupTransfer.snapshot(appContext, boundAvatars)
-                    writer.value("roleplay", CharacterBackupData.serializer().nullable, roleplay)
+                    writer.value("roleplay", serializer<CharacterBackupData>().nullable, roleplay)
                     EtaBackupSummary(providers.size, providers.sumOf { it.models.size }, conversationCount,
                         messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size)
                 }
@@ -185,6 +195,15 @@ internal object EtaBackupRepository {
                             dao.deleteContextCheckpoints()
                             dao.deleteConversations()
                             dao.deleteState()
+                            phase = "restore_categories"
+                            // 旧备份没有分类字段时保留设备现有分类，不做清空。
+                            if (document.conversationCategories.isNotEmpty()) {
+                                dao.deleteAllCategories()
+                                document.conversationCategories.forEach { category ->
+                                    cancellation.ensureActive()
+                                    dao.upsertCategory(category)
+                                }
+                            }
                             phase = "restore_conversations"
                             staged.conversations { row ->
                                 cancellation.ensureActive()

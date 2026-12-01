@@ -11,8 +11,8 @@ import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
 import androidx.compose.runtime.getValue
 
 @Composable

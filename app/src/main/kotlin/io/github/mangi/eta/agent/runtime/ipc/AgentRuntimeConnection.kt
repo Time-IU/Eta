@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Messenger
 import android.os.SystemClock
+import io.github.mangi.eta.agent.runtime.VendorAssistantBridgeService
 import io.github.mangi.eta.core.AgentLogger
 import io.github.mangi.eta.core.safeLogType
 import java.util.concurrent.CountDownLatch
@@ -128,7 +129,9 @@ internal object AgentRuntimeConnection {
         val context = synchronized(lock) { appContext } ?: return failBinding()
         val succeeded = runCatching {
             context.bindService(
-                AgentRuntimeWire.serviceIntent(),
+                if (context.packageName in io.github.mangi.eta.core.ModuleConfig.AGENT_RUNTIME_ENTRY_PACKAGES) {
+                    VendorAssistantBridgeService.serviceIntent()
+                } else AgentRuntimeWire.serviceIntent(),
                 serviceConnection,
                 Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT or Context.BIND_INCLUDE_CAPABILITIES,
             )

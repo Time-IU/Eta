@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.core.EtaTrace
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
@@ -22,7 +23,12 @@ internal class AgentRuntimeSession(
     resultSink: ((AgentRuntimeWire.RunResult) -> Unit)? = null,
     private val operation: String = AgentRuntimeWire.OP_CHAT,
     private val beforeTerminalPublish: (AgentRuntimeWire.RunResult) -> Unit = {},
+    /** 这次 run 属于哪条对话；系统入口/子智能体可能为空，结束通知就退回 runId。 */
+    val conversationKey: String = "",
+    private val auditLog: (String, String) -> Unit = EtaTrace::log,
 ) {
+    val virtualUiRouted = java.util.concurrent.atomic.AtomicBoolean(false)
+    val mainScreenFallbackApproved = java.util.concurrent.atomic.AtomicBoolean(false)
     private enum class State {
         RUNNING,
         COMMITTING,
@@ -52,9 +58,17 @@ internal class AgentRuntimeSession(
     private data class Subscriber(
         val eventSink: (AgentEvent) -> Unit,
         val resultSink: (AgentRuntimeWire.RunResult) -> Unit,
+        val kind: SubscriberKind = SubscriberKind.RUN,
+        /** 界面重连后由最新订阅者接管事件；旧订阅者只保留结果回执，避免同一增量投递多遍。 */
+        var receivingEvents: Boolean = true,
     )
 
+    /** 订阅来源：run 是本次执行的发起方，attach 是界面重连。 */
+    private enum class SubscriberKind { RUN, ATTACH }
+
     init {
+        // Constructed only for a newly admitted run, not attach/replay or notification updates.
+        traceLifecycle("run.start")
         if (eventSink != null || resultSink != null) {
             subscribers += Subscriber(
                 eventSink = eventSink ?: {},
@@ -73,7 +87,9 @@ internal class AgentRuntimeSession(
         lock.withLock {
             if (state != State.RUNNING) return false
             recordForReplay(event)
-            subscribers.forEach { it.eventSink(event) }
+            subscribers.forEach { subscriber ->
+                if (subscriber.receivingEvents) subscriber.eventSink(event)
+            }
             true
         }
 
@@ -87,9 +103,18 @@ internal class AgentRuntimeSession(
         onReplayComplete: () -> Unit = {},
     ): Boolean = lock.withLock {
         if (state == State.TERMINAL) return false
-        replayEvents.forEach(eventSink)
+        // 界面重连时旧的 attach 订阅者对应的界面已经销毁，留着只会把同一事件投递多遍。
+        subscribers.removeAll { it.kind == SubscriberKind.ATTACH }
+        subscribers.forEach { it.receivingEvents = false }
+        replayEvents.forEach { event ->
+            // 这是完整安全快照，不是对旧 UI 的追加：Client.AttachDelivery 在 ACK 前收集，
+            // AgentAppState.restoreRunEvents 会 resetForReplay 后一次重建当前 run。
+            // 文本/思考增量必须保留；仅 replayProjection 排除私有工具参数增量。
+            // 旧订阅停收后续事件与这里是否回放历史是两个独立契约。
+            eventSink(event)
+        }
         onReplayComplete()
-        subscribers += Subscriber(eventSink, resultSink)
+        subscribers += Subscriber(eventSink, resultSink, SubscriberKind.ATTACH)
         true
     }
 
@@ -107,7 +132,9 @@ internal class AgentRuntimeSession(
             if (state != State.RUNNING || operation != AgentRuntimeWire.OP_CHAT || !controller.steer(text)) return null
             eventFactory().also { event ->
                 recordForReplay(event)
-                subscribers.forEach { it.eventSink(event) }
+                subscribers.forEach { subscriber ->
+                    if (subscriber.receivingEvents) subscriber.eventSink(event)
+                }
             }
         }
 
@@ -149,36 +176,69 @@ internal class AgentRuntimeSession(
     /**
      * 先原子竞争 COMMITTING，再完成提交前副作用和结果发布。取消与替换不能越过提交胜者，
      * 因而不会出现“客户端收到取消、outbox 却留下成功结果”的分裂状态；耗时 I/O 也不持有锁。
-     * [beforePublish] 必须自行吸收非致命持久化异常。
+     * [beforePublish] 必须自行吸收非致命持久化异常（仅告警，不改变执行成功）。
+     * 未吸收的致命提交异常优先归为失败；否则获权时已取消归为取消。
+     * 宿主、订阅者与审计共用同一终态，保留原结果内容／诊断供排障，不能据此再视为成功。
      */
     fun complete(
         result: AgentRuntimeWire.RunResult,
+        cancelled: Boolean = false,
         beforePublish: () -> Unit = {},
     ): Boolean {
-        lock.withLock {
+        val wasCancelled = lock.withLock {
             if (state != State.RUNNING) return false
             require(result.runId == runId) { "Result runId does not match the active session" }
             state = State.COMMITTING
+            // Service stops the controller before executor/preparation publishes its result.
+            // Snapshot at the winning commit claim: a later stop cannot rewrite this outcome.
+            cancelled || controller.isCancelled
         }
         val commitFailure = runCatching(beforePublish).exceptionOrNull()
+        // Never publish the original ok=true after accepting a cancelled or failed commit.
+        // copy preserves partial content, transcript, context and operation metadata. Do not
+        // expose the thrown exception message; retain any existing result diagnostic instead.
+        val terminalResult = when {
+            commitFailure != null -> result.copy(
+                ok = false,
+                error = listOfNotNull("Terminal commit failed", result.error?.takeIf { it.isNotBlank() }).joinToString(": "),
+            )
+            wasCancelled -> result.copy(
+                ok = false,
+                error = listOfNotNull("Run cancelled", result.error?.takeIf { it.isNotBlank() }).joinToString(": "),
+            )
+            else -> result
+        }
         lock.withLock {
             state = State.TERMINAL
+            traceLifecycle(when {
+                commitFailure != null -> "run.fail"
+                wasCancelled -> "run.cancel"
+                !terminalResult.ok -> "run.fail"
+                else -> "run.end"
+            })
         }
         // 客户端收到结果即可续发；释放会话占用不能晚于结果，也不能持锁回调宿主。
-        beforeTerminalPublish(result)
+        beforeTerminalPublish(terminalResult)
         lock.withLock {
-            subscribers.forEach { it.resultSink(result) }
+            subscribers.forEach { it.resultSink(terminalResult) }
             subscribers.clear()
             replayEvents.clear()
         }
+        // Preserve the caller's fatal-error signal, but only after publishing failure, never success.
         commitFailure?.let { throw it }
         return true
+    }
+
+    // Never log prompts, result content, cancellation reasons, or exception messages.
+    private fun traceLifecycle(area: String) {
+        runCatching { auditLog(area, "runId=$runId") }
     }
 
     fun cancel(reason: String): Boolean {
         val result = lock.withLock {
             if (state != State.RUNNING) return false
             state = State.TERMINAL
+            traceLifecycle("run.cancel")
             AgentRuntimeWire.RunResult(
                 runId = runId,
                 ok = false,
