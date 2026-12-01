@@ -1,3 +1,13 @@
+＃Releases更新
+＃Eta 4.1.0 — Time-IU 定制版
+这是 Time-IU/Eta 的独立正式版，不是 Mangi-11/Eta 官方发布。定制版按自身功能和兼容性变化编号，不跟随上游版本号或发版日期。
+
+上游基线与提交号
+上游仓库：Mangi-11/Eta
+上游版本基线：v4.0.0，标签提交 26e98351cefaf1151b7cca649b2b04f0c860ec27
+实际整合的上游快照：33be0314b1cbbfdc93504b26425d48f937b9db80（在 v4.0.0 标签之后）
+延续的定制版基线：v3.4.4-por-conversation-cleanup，提交 15ced0cb32d39a199727b9b54bddf0834d5fffbf
+
 # Eta · Time-IU 定制版（3.4.4+local.horizontal-regions）
 
 基于上游 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 官方 **v3.4.4**（提交 [`83a25e71`](https://github.com/Mangi-11/Eta/commit/83a25e71eed1e5d8dadbd330362e3999b46595d9)）的非官方个人定制分支。本仓库保留上游历史、署名与基础能力（手机 GUI Agent、终端与 Linux 环境、长期记忆、Skills 与 MCP 等），重点围绕**双主题统一、消息与手势交互、省 Token 与上下文按需管理、本机多引擎离线语音、后台画布与执行可靠性**进行扩展与修复。
