@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.components.chat
 
 
+import io.github.mangi.eta.ui.app.ChatDraftSession
 import io.github.mangi.eta.ui.components.AgentApprovalCard
 import io.github.mangi.eta.ui.components.AgentApprovalOptionUi
 import io.github.mangi.eta.ui.components.AgentApprovalUi
@@ -18,7 +19,6 @@ import io.github.mangi.eta.ui.components.LocalProfileSwitchToast
 import io.github.mangi.eta.ui.components.UiCoreTextButton
 import io.github.mangi.eta.ui.components.rememberChatSearch
 import io.github.mangi.eta.ui.components.rememberChatSearchHistoryPaging
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import io.github.mangi.eta.ui.components.custom.LocalCustomComposer
 import io.github.mangi.eta.ui.components.custom.LocalCustomContinue
 import io.github.mangi.eta.ui.components.custom.rememberCustomContinue
@@ -72,6 +72,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -185,6 +186,7 @@ import androidx.compose.runtime.setValue
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun AgentChatBody(
+    draftSession: ChatDraftSession,
     messages: List<AgentChatMessageUi>,
     modelPickerState: AgentModelPickerUiState,
     isCompacting: Boolean,
@@ -267,7 +269,6 @@ internal fun AgentChatBody(
     onPickPaletteEntry: (AgentPaletteEntry) -> Unit = {},
     onCloseCommandPalette: () -> Unit = {},
     onLongPressPaletteEntry: (AgentPaletteEntry) -> Unit = {},
-    inputResetToken: Long = 0,
     toolAccess: ToolAccessUiState = ToolAccessUiState(),
     pendingMessageRefs: List<MessageReferenceUi> = emptyList(),
     onAttachReference: (MessageReferenceUi) -> Unit = {},
@@ -349,7 +350,13 @@ internal fun AgentChatBody(
         }
     }
 
-    val customComposer = rememberTextFieldState(initialText = input)
+    val customComposer = draftSession.field
+    DisposableEffect(draftSession, customComposer) {
+        onDispose { draftSession.flush(customComposer) }
+    }
+    LaunchedEffect(draftSession, customComposer) {
+        snapshotFlow { customComposer.text.toString() }.collect { draftSession.flush(customComposer) }
+    }
     val customContinue = rememberCustomContinue(customComposer)
     CompositionLocalProvider(
         io.github.mangi.eta.ui.components.custom.LocalCustomReference provides { messageId, selected ->
@@ -387,14 +394,16 @@ internal fun AgentChatBody(
                 showEmptySuggestions = !isKeyboardVisible,
                 keepBottomAnchored = keepBottomAnchored,
                 onBottomAnchorChanged = { keepBottomAnchored = it },
-                onSubmit = { text ->
+                onSubmit = submit@{ text ->
+                    if (!draftSession.owns(customComposer)) return@submit
                     sentFromKeyboard = true
                     // 发送即重新锚定底部：用户从历史上方直接发送时，同帧内 isStreaming 与
                     // 新消息一起到位，立即回到底部并恢复后续的流式平滑跟底。
                     keepBottomAnchored = true
                     onSubmit(text)
                 },
-                onInterruptAndSubmit = { text ->
+                onInterruptAndSubmit = submit@{ text ->
+                    if (!draftSession.owns(customComposer)) return@submit
                     sentFromKeyboard = true
                     keepBottomAnchored = true
                     onInterruptAndSubmit(text)
@@ -412,7 +421,7 @@ internal fun AgentChatBody(
                 isPaused = isPaused,
                 onPause = onPause,
                 onResume = onResume,
-                onQueueMessage = onQueueMessage,
+                onQueueMessage = { text -> if (draftSession.owns(customComposer)) onQueueMessage(text) },
                 onOpenConversation = onOpenConversation,
                 onOpenNavigator = onOpenNavigator,
                 onAttachImage = onAttachImage,
@@ -456,7 +465,6 @@ internal fun AgentChatBody(
                 onPickPaletteEntry = onPickPaletteEntry,
                 onCloseCommandPalette = onCloseCommandPalette,
                 onLongPressPaletteEntry = onLongPressPaletteEntry,
-                inputResetToken = inputResetToken,
                 toolAccess = toolAccess,
                 referenceCandidates = referenceCandidates,
                 pendingMessageRefs = pendingMessageRefs,
@@ -557,7 +565,6 @@ private fun AgentChatScaffold(
     onPickPaletteEntry: (AgentPaletteEntry) -> Unit = {},
     onCloseCommandPalette: () -> Unit = {},
     onLongPressPaletteEntry: (AgentPaletteEntry) -> Unit = {},
-    inputResetToken: Long = 0,
     toolAccess: ToolAccessUiState = ToolAccessUiState(),
     referenceCandidates: List<MessageReferenceUi> = emptyList(),
     pendingMessageRefs: List<MessageReferenceUi> = emptyList(),
@@ -642,7 +649,6 @@ private fun AgentChatScaffold(
                 onPickPaletteEntry = onPickPaletteEntry,
                 onCloseCommandPalette = onCloseCommandPalette,
                 onLongPressPaletteEntry = onLongPressPaletteEntry,
-                inputResetToken = inputResetToken,
                 toolAccess = toolAccess,
                 referenceCandidates = referenceCandidates,
                 pendingMessageRefs = pendingMessageRefs,
@@ -1529,7 +1535,6 @@ private fun AgentChatBottomBar(
     onPickPaletteEntry: (AgentPaletteEntry) -> Unit = {},
     onCloseCommandPalette: () -> Unit = {},
     onLongPressPaletteEntry: (AgentPaletteEntry) -> Unit = {},
-    inputResetToken: Long = 0,
     toolAccess: ToolAccessUiState = ToolAccessUiState(),
     referenceCandidates: List<MessageReferenceUi> = emptyList(),
     pendingMessageRefs: List<MessageReferenceUi> = emptyList(),
@@ -1645,7 +1650,6 @@ private fun AgentChatBottomBar(
                 onClosePalette = onCloseCommandPalette,
                 onLongPressPaletteEntry = onLongPressPaletteEntry,
                 suppressPalette = commandResult != null,
-                inputResetToken = inputResetToken,
                 toolAccess = toolAccess,
                 referenceCandidates = referenceCandidates,
                 pendingMessageRefs = pendingMessageRefs,

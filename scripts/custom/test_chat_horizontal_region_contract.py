@@ -36,7 +36,7 @@ class ChatHorizontalRegionContract(unittest.TestCase):
 
     def test_core_content_including_code_math_tools_and_images_is_wired(self):
         for name in ('markdown/MarkdownContent.kt', 'markdown/MarkdownMathContent.kt',
-                     'components/AgentToolActivity.kt', 'components/ChatMessageItem.kt'):
+                     'components/chat/AgentToolActivity.kt', 'components/chat/ChatMessageItem.kt'):
             with self.subTest(name=name):
                 text = (UI / name).read_text()
                 self.assertIn('.chatHorizontalScroll(', text)
@@ -45,9 +45,9 @@ class ChatHorizontalRegionContract(unittest.TestCase):
         self.assertIn('if (scope.codeWrap) Modifier else Modifier.chatHorizontalScroll(', text)
 
     def test_lazy_rows_reserve_viewport(self):
-        for name in ('AgentChatInputBar.kt', 'AgentChatFileAttachments.kt',
-                     'AgentModelPicker.kt', 'OptionalModelPickerContent.kt'):
-            text = (UI / 'components' / name).read_text()
+        for name in ('components/chat/AgentChatInputBar.kt', 'components/chat/AgentChatFileAttachments.kt',
+                     'components/AgentModelPicker.kt', 'components/OptionalModelPickerContent.kt'):
+            text = (UI / name).read_text()
             for match in re.finditer(r'\bLazyRow\s*\((.*?)\)\s*\{', text, re.S):
                 with self.subTest(name=name):
                     self.assertIn('.chatHorizontalScrollRegion()', match.group(1))
@@ -64,7 +64,7 @@ class ChatHorizontalRegionContract(unittest.TestCase):
         self.assertRegex(native, r'ChipTabRow\(\s*modifier = Modifier.fillMaxWidth\(\).chatHorizontalScrollRegion\(\)')
 
     def test_open_drawer_category_controls_share_the_horizontal_lock(self):
-        scaffold = (UI / 'components/ConversationSidePaneScaffold.kt').read_text()
+        scaffold = (UI / 'components/pane/ConversationSidePaneScaffold.kt').read_text()
         self.assertRegex(scaffold, r'CompositionLocalProvider\(LocalChatHorizontalScrollLock provides '
                          r'horizontalScrollLock\) \{\s*Layout\(\s*modifier = Modifier\.fillMaxSize\(\),'
                          r'\s*content = \{\s*ConversationPanePanel\(')
@@ -72,7 +72,7 @@ class ChatHorizontalRegionContract(unittest.TestCase):
         self.assertRegex(scaffold, r'CompositionLocalProvider\(LocalChatSelectionLock provides selectionLock\)'
                          r' \{ content\(\) \}')
 
-        panel = (UI / 'components/ConversationPanePanel.kt').read_text()
+        panel = (UI / 'components/pane/ConversationPanePanel.kt').read_text()
         category_controls = panel.split('item(key = "pane_category_controls")', 1)[1].split('if (!isSearching)', 1)[0]
         self.assertEqual(2, category_controls.count('Row(Modifier.chatHorizontalScroll(rememberScrollState())'))
         self.assertRegex(category_controls, r'BasicTextField\(value = categoryName,[^\n]*\n'
@@ -80,7 +80,7 @@ class ChatHorizontalRegionContract(unittest.TestCase):
                          r'\.chatHorizontalScrollRegion\(\)')
 
     def test_parent_still_makes_one_down_time_decision(self):
-        text = (UI / 'components/ConversationSidePaneScaffold.kt').read_text()
+        text = (UI / 'components/pane/ConversationSidePaneScaffold.kt').read_text()
         start = text.index('val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)')
         decision = text.index('if (horizontalScrollLock.active) return@awaitEachGesture', start)
         claim = text.index('val slop = awaitHorizontalIntentOrCancellation', decision)

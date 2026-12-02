@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -79,6 +80,7 @@ import com.itos.coui.menu.Menu
 import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
 import com.itos.coui.menu.rememberCouiWindowBackdrop
+import com.itos.coui.segmentbutton.CouiSegmentedControlDefaults
 import com.itos.coui.theme.CouiTheme
 import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.ui.app.LocalUiStyle
@@ -352,29 +354,41 @@ internal fun AgentTopBarChatHeader(
             }
 
             else -> {
-                val pillShape = GlassShape(20.dp)
+                val capsuleSurface = if (isCoui) {
+                    val pressed by interactionSource.collectIsPressedAsState()
+                    val baseFill = CouiSegmentedControlDefaults.containerColor(CouiTheme.isDark)
+                    val pressedFill = lerp(baseFill, CouiTheme.colorScheme.onSurface, 0.10f)
+                    val fill by animateColorAsState(
+                        targetValue = if (enabled && pressed) pressedFill else baseFill,
+                        animationSpec = if (enabled && pressed) snap() else tween(durationMillis = 150),
+                        label = "couiModelCapsuleFill",
+                    )
+                    Modifier.background(fill, CircleShape)
+                } else {
+                    val pillShape = GlassShape(20.dp)
+                    // Miuix keeps the whole glass capsule and its shadow moving together.
+                    Modifier
+                        .glassPress(interactionSource, enabled = enabled)
+                        .glassPanel(
+                            backdrop = pageBackdrop,
+                            shape = pillShape,
+                            style = GlassDefaults.style(isDark),
+                            material = GlassMaterials.puredThinGlass(isDark),
+                            stroke = GlassEdgeStrokes.forTheme(
+                                isDark = isDark,
+                                light = GlassEdgeStrokes.SmallLight,
+                                dark = GlassEdgeStrokes.SmallDark,
+                            ),
+                            shadow = GlassShadows.Float,
+                            shading = false,
+                            fallback = Modifier
+                                .clip(CircleShape)
+                                .background(GlassTopAppBarDefaults.buttonFill()),
+                        )
+                }
                 val capsuleModifier = Modifier
                     .heightIn(min = 40.dp)
-                    .then(
-                        if (isCoui) Modifier.couiButtonFeedback(isDark, interactionSource, enabled = enabled)
-                        else Modifier.glassPress(interactionSource, enabled = enabled),
-                    )
-                    .glassPanel(
-                        backdrop = pageBackdrop,
-                        shape = pillShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
-                        shadow = GlassShadows.Float,
-                        shading = false,
-                        fallback = Modifier
-                            .clip(CircleShape)
-                            .background(GlassTopAppBarDefaults.buttonFill()),
-                    )
+                    .then(capsuleSurface)
                     .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

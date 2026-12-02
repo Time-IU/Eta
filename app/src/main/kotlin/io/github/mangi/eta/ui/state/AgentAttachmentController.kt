@@ -32,8 +32,9 @@ internal class AgentAttachmentController(
     private val appContext: Context,
     private val scope: CoroutineScope,
     private val currentHomeState: () -> AgentChatHomeUiState,
+    private val currentDraftText: () -> String,
     private val selectedConversationId: () -> String?,
-    private val createConversation: () -> Unit,
+    private val createIsolatedConversation: () -> Unit,
     private val updateCurrentConversation: (state: AgentChatHomeUiState, updateTimestamp: Boolean) -> Unit,
 ) {
 
@@ -169,18 +170,19 @@ internal class AgentAttachmentController(
             !home.isStreaming &&
             !home.isCompacting &&
             home.messageEdit == null &&
-            home.input.isBlank() &&
+            currentDraftText().isBlank() &&
             home.pendingImages.isEmpty() &&
             home.pendingFileReferences.isEmpty() &&
             home.queuedMessages.isEmpty()
         if (!canReuseCurrentDraft) {
-            createConversation()
+            createIsolatedConversation()
         }
         request.text?.takeIf(String::isNotBlank)?.let { sharedText ->
             val current = currentHomeState()
+            val draft = currentDraftText()
             val mergedInput = when {
-                current.input.isBlank() -> sharedText
-                else -> current.input.trimEnd() + "\n" + sharedText
+                draft.isBlank() -> sharedText
+                else -> draft.trimEnd() + "\n" + sharedText
             }
             updateCurrentConversation(
                 current.copy(

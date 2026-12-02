@@ -646,6 +646,7 @@ fun AgentAppRoot(
                         AgentHomeScreen(
                             isPaused = agentState.runPaused,
                             state = agentState.homeState,
+                            draftSession = agentState.chatDraftSession(),
                             modelPickerState = agentState.modelPickerState,
                             isBranching = agentState.isBranchingCurrentConversation,
                             conversationKey = agentState.conversationPaneState.selectedConversationId,

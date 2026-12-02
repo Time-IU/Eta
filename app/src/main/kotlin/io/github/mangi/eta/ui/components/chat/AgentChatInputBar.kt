@@ -1,7 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
 import io.github.mangi.eta.ui.components.AgentCommandPalette
-import io.github.mangi.eta.ui.components.AgentInputDrafts
 import io.github.mangi.eta.ui.components.AgentMentionPanel
 import io.github.mangi.eta.ui.components.InlineAlert
 import io.github.mangi.eta.ui.components.ToolAccessSheet
@@ -61,8 +60,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -79,7 +76,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.dropShadow
@@ -120,8 +116,6 @@ import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.ui.components.glass.liquidGlassSurface
 import io.github.mangi.eta.ui.components.glass.liquidGlassActive
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
-import androidx.compose.ui.platform.LocalContext
-import io.github.mangi.eta.ui.app.ChatDraftStore
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.AgentCommand
 import io.github.mangi.eta.ui.model.AgentPaletteEntry
@@ -232,8 +226,6 @@ internal fun AgentChatInputBar(
     onLongPressPaletteEntry: (AgentPaletteEntry) -> Unit = {},
     /** 有结果卡在显示时收起面板，避免两块浮层摞在一起。 */
     suppressPalette: Boolean = false,
-    /** 命令执行后由业务状态递增，用来清掉本地输入框里的命令原文。 */
-    inputResetToken: Long = 0,
     /** @ 引用：可选的历史消息与已选中的引用。 */
     referenceCandidates: List<MessageReferenceUi> = emptyList(),
     pendingMessageRefs: List<MessageReferenceUi> = emptyList(),
@@ -261,12 +253,9 @@ internal fun AgentChatInputBar(
     }
 
     val focusRequester = remember { FocusRequester() }
-    val textFieldState = LocalCustomComposer.current ?: rememberTextFieldState(initialText = input)
-    // 命令面板只看本地输入：把每个字符推回业务状态会拖着聊天舞台重组，这里用派生状态解耦。
-    LaunchedEffect(inputResetToken) {
-        if (inputResetToken > 0) textFieldState.clearText()
-    }
-    val typedText by remember { derivedStateOf { textFieldState.text.toString() } }
+    val textFieldState = checkNotNull(LocalCustomComposer.current)
+    // Only the composer reads live text; typing doesn't publish a new home state.
+    val typedText by remember(textFieldState) { derivedStateOf { textFieldState.text.toString() } }
     val commandMatches = remember(typedText, commands) { filterAgentCommands(typedText, commands) }
     val prefixEntries = remember(commandMatches) { commandPaletteEntries(commandMatches) }
     val paletteEntries = pinnedPalette?.entries ?: prefixEntries
@@ -312,34 +301,6 @@ internal fun AgentChatInputBar(
     // Detailed application sampling runs only while the runtime panel is visible and STARTED.
     var showMcpSheet by remember { mutableStateOf(false) }
     var showSkillSheet by remember { mutableStateOf(false) }
-    val draftContext = LocalContext.current
-    if (draftKey != null) {
-        // 只记录到草稿仓库，不把每个字符推回业务状态，聊天舞台不会被拖着重组成。
-        // 同时落盘一份：内存草稿活不过进程回收，切会话/重启后就贴不回来了。
-        LaunchedEffect(textFieldState, draftKey) {
-            val persisted = ChatDraftStore.load(draftContext, draftKey)
-            if (textFieldState.text.isEmpty() && input.isEmpty() && persisted.isNotEmpty()) {
-                textFieldState.setTextAndPlaceCursorAtEnd(persisted)
-            }
-            snapshotFlow { textFieldState.text.toString() }
-                .collect { text ->
-                    AgentInputDrafts.set(draftKey, text)
-                    ChatDraftStore.save(draftContext, draftKey, text)
-                }
-        }
-    }
-    // 外部塞进来的文字（分享到 Eta 等）：直接灌进当前文本框，不依赖草稿键。
-    val inputInjectVersion = AgentInputDrafts.injectVersion
-    LaunchedEffect(inputInjectVersion) {
-        if (inputInjectVersion == 0) return@LaunchedEffect
-        val injected = AgentInputDrafts.takeInjection() ?: return@LaunchedEffect
-        if (injected == textFieldState.text.toString()) return@LaunchedEffect
-        textFieldState.edit {
-            val range = selection
-            replace(range.min, range.max, injected)
-            selection = TextRange(range.min + injected.length)
-        }
-    }
     val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val recognitionEnabled = speechSettings?.recognitionEnabled == true
     val dictation = rememberSpeechInput(
@@ -357,7 +318,6 @@ internal fun AgentChatInputBar(
                 }
                 textFieldState.text.toString().trim()
             }
-            textFieldState.clearText()
             onSubmit(toSubmit)
         },
         onResult = { recognized ->
@@ -377,7 +337,6 @@ internal fun AgentChatInputBar(
         if (!isHoldingSpeech) holdCancelling = false
     }
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
-    var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
     // 没有可用模型时把发送键压灰：放行一个必然失败的动作，比直接拦住更伤。
     // 为什么用户能知道原因：输入框上方有一条常驻 InlineAlert，不需要点按钮才知道。
@@ -389,17 +348,11 @@ internal fun AgentChatInputBar(
         )
 
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
-        // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
-        // 的消息流、滚动和 Markdown 一起带入重组。
         val versionChanged = inputSyncVersion != syncedVersion
-        if (isEditingMessage || wasEditingMessage || versionChanged) {
-            textFieldState.setTextAndPlaceCursorAtEnd(input)
-        }
         if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
             focusRequester.requestFocus()
             keyboard?.show()
         }
-        wasEditingMessage = isEditingMessage
         syncedVersion = inputSyncVersion
     }
 
@@ -581,7 +534,7 @@ internal fun AgentChatInputBar(
         fun submitToTarget(text: String) {
             val target = selectedSubagent?.takeIf { it in liveSubagentIds }
             if (target != null) {
-                SubagentRunRegistry.steer(target, text)
+                if (SubagentRunRegistry.steer(target, text)) textFieldState.clearText()
             } else {
                 onSubmit(text)
             }
@@ -916,7 +869,6 @@ internal fun AgentChatInputBar(
                             if (canSend) {
                                 dictation.cancel()
                                 val submittedText = textFieldState.text.toString()
-                                textFieldState.clearText()
                                 if (interrupt) {
                                     onInterruptAndSubmit(submittedText)
                                 } else {
@@ -983,7 +935,6 @@ internal fun AgentChatInputBar(
                                             if (canSend) {
                                                 dictation.cancel()
                                                 val text = textFieldState.text.toString()
-                                                textFieldState.clearText()
                                                 onQueueMessage(text)
                                             }
                                         }

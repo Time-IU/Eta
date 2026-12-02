@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.home
 
+import io.github.mangi.eta.ui.app.ChatDraftSession
 import io.github.mangi.eta.ui.model.ToolToggleKind
 import io.github.mangi.eta.ui.model.ToolAccessUiState
 import io.github.mangi.eta.ui.model.CommandPaletteUi
@@ -35,6 +36,7 @@ import io.github.mangi.eta.ui.model.roleplayChatUi
  */
 @Composable
 internal fun AgentHomeScreen(
+    draftSession: ChatDraftSession,
     state: AgentChatHomeUiState,
     modelPickerState: AgentModelPickerUiState,
     conversationKey: String?,
@@ -81,6 +83,7 @@ internal fun AgentHomeScreen(
                     searchOpenRequested = searchOpenRequested,
                     onSearchOpenConsumed = onSearchOpenConsumed,
                     draftKey = conversationKey,
+                    draftSession = draftSession,
                     onOpenModelProviders = onOpenModelProviders,
                     commands = commands,
                     commandResult = commandResult,
@@ -90,7 +93,6 @@ internal fun AgentHomeScreen(
                     onCloseCommandPalette = { onAction(AgentHomeAction.CloseCommandPalette) },
                     onLongPressPaletteEntry = { onAction(AgentHomeAction.ShowPaletteEntryDetail(it.key)) },
                     commandConfirm = state.commandConfirm,
-                    inputResetToken = state.inputResetToken,
                     onConfirmCommand = { onAction(AgentHomeAction.ConfirmAgentCommand) },
                     onDismissCommandConfirm = { onAction(AgentHomeAction.DismissAgentCommandConfirm) },
                     onQueueMessage = { onAction(AgentHomeAction.QueueMessage(it)) },
