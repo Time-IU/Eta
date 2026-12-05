@@ -2517,6 +2517,7 @@ internal class AgentAppState(
         manuallyRenamedConversationIds.remove(conversationId)
         BrowserSessionRegistry.requestRemove(conversationId)
         io.github.mangi.eta.agent.subagent.SubagentSessionStore.clearConversation(conversationId)
+        io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard.clearApprovalHistory(conversationId)
         val wasSelected = selectedConversationId == conversationId
         conversationPreviews = conversationPreviews - conversationId
         summaryProjector.evict(conversationId)

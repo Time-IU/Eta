@@ -5,9 +5,24 @@ import io.github.mangi.eta.agent.terminal.LinuxCapabilityProbe
 import io.github.mangi.eta.agent.terminal.LinuxCapabilityItem
 import androidx.compose.runtime.LaunchedEffect
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.mangi.eta.agent.terminal.TerminalPrivateStorage
+import io.github.mangi.eta.agent.terminal.linux.AndroidBuildComponent
+import io.github.mangi.eta.agent.terminal.linux.AndroidBuildComponentImport
+import io.github.mangi.eta.agent.terminal.linux.AndroidBuildComponentOfficialInstaller
+import io.github.mangi.eta.agent.terminal.linux.BuildImportResult
+import io.github.mangi.eta.agent.terminal.linux.OfficialBuildResult
+import java.io.File
+import java.io.IOException
 import android.text.format.Formatter
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -17,7 +32,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
@@ -63,6 +80,7 @@ private enum class InstallTarget {
     BASE,
     TOOLS,
     APK_ANALYSIS,
+    ANDROID_BUILD,
     PYTHON,
     NODE,
     SSH,
@@ -184,8 +202,11 @@ internal fun LinuxEnvironmentScreen(
         LinuxDistribution.DEBIAN -> debianStatus.state == DebianEnvironmentState.READY
     }
 
-    fun launchInstallation(block: suspend () -> Unit) {
-        if (!LinuxInstallRunner.tryAdopt(context.getString(R.string.linux_installing))) {
+    fun launchInstallation(
+        title: String = context.getString(R.string.linux_installing),
+        block: suspend () -> Unit,
+    ) {
+        if (!LinuxInstallRunner.tryAdopt(title)) {
             busyTarget = null
             resultMessage = "已有安装任务在后台进行"
             return
@@ -269,6 +290,83 @@ internal fun LinuxEnvironmentScreen(
         }
     }
 
+    val buildWorkspace = remember(appContext) { TerminalPrivateStorage.workspace(appContext.filesDir) }
+    val uriHandler = LocalUriHandler.current
+    var buildResultMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val buildTitle = stringResource(R.string.linux_build_title)
+    var pendingBuildComponent by rememberSaveable { mutableStateOf<String?>(null) }
+    var buildComponentStatus by remember { mutableStateOf(emptyMap<AndroidBuildComponent, Int>()) }
+    LaunchedEffect(buildWorkspace, hostedInstall == null) {
+        if (hostedInstall == null) {
+            buildComponentStatus = withContext(Dispatchers.IO) { readBuildComponentStatus(buildWorkspace) }
+        }
+    }
+    val pickBuildArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val component = AndroidBuildComponent.entries.firstOrNull { it.name == pendingBuildComponent }
+        pendingBuildComponent = null
+        if (component != null && uri != null && busyTarget == null && hostedInstall == null) {
+            busyTarget = InstallTarget.ANDROID_BUILD
+            resultMessage = null
+            buildResultMessage = null
+            launchInstallation(title = buildTitle) {
+                LinuxInstallRunner.updateDetail(context.getString(R.string.linux_build_checking, component.archive))
+                val result = withContext(Dispatchers.IO) {
+                    AndroidBuildComponentImport.restore(buildWorkspace, component, component.sha256, {
+                        appContext.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open archive")
+                    }) {
+                        LinuxInstallRunner.updateDetail(context.getString(R.string.linux_build_extracting, component.archive))
+                    }
+                }
+                buildComponentStatus = withContext(Dispatchers.IO) { readBuildComponentStatus(buildWorkspace) }
+                buildResultMessage = context.getString(when (result) {
+                    BuildImportResult.INSTALLED -> R.string.linux_build_restored
+                    BuildImportResult.EXISTS -> R.string.linux_build_exists
+                    BuildImportResult.CHECKSUM -> R.string.linux_build_bad_checksum
+                    BuildImportResult.INVALID_ARCHIVE -> R.string.linux_build_bad_archive
+                    BuildImportResult.IO_ERROR -> R.string.linux_build_io_error
+                }, component.directory)
+            }
+        }
+    }
+
+    fun downloadGradle() {
+        if (busyTarget != null || LinuxInstallRunner.busy || pendingBuildComponent != null) return
+        val component = AndroidBuildComponent.GRADLE
+        val artifact = AndroidBuildComponentOfficialInstaller.gradle
+        busyTarget = InstallTarget.ANDROID_BUILD
+        resultMessage = null
+        buildResultMessage = null
+        launchInstallation(title = buildTitle) {
+            fun reportDownload(downloaded: Long, total: Long) {
+                LinuxInstallRunner.updateDetail(context.getString(
+                    R.string.linux_build_downloading,
+                    artifact.fileName,
+                    downloaded.toReadableSize(context),
+                    total.toReadableSize(context),
+                ))
+            }
+            reportDownload(0, artifact.sizeBytes)
+            val result = withContext(Dispatchers.IO) {
+                AndroidBuildComponentOfficialInstaller.installGradle(
+                    workspace = buildWorkspace,
+                    onDownload = { downloaded, total -> reportDownload(downloaded, total) },
+                    onExtract = {
+                        LinuxInstallRunner.updateDetail(context.getString(R.string.linux_build_extracting, artifact.fileName))
+                    },
+                )
+            }
+            buildComponentStatus = withContext(Dispatchers.IO) { readBuildComponentStatus(buildWorkspace) }
+            buildResultMessage = when (result) {
+                OfficialBuildResult.INSTALLED -> context.getString(R.string.linux_build_restored, component.directory)
+                OfficialBuildResult.EXISTS -> context.getString(R.string.linux_build_exists, component.directory)
+                OfficialBuildResult.DOWNLOAD_FAILED ->
+                    context.getString(R.string.linux_build_download_failed, artifact.fileName)
+                OfficialBuildResult.INVALID_ARCHIVE -> context.getString(R.string.linux_build_bad_archive, component.directory)
+                OfficialBuildResult.IO_ERROR -> context.getString(R.string.linux_build_io_error, component.directory)
+            }
+        }
+    }
+
     ScaffoldPage(
         title = stringResource(R.string.ui_linux_tool_environment_314d22),
         onBack = onBack,
@@ -321,6 +419,80 @@ internal fun LinuxEnvironmentScreen(
         }
         item(key = "detected-capabilities") {
             LinuxCapabilitySection(capabilityItems, capabilityChecking)
+        }
+        item(key = "android-build-title") {
+            SmallTitle(buildTitle)
+        }
+        item(key = "android-build-components") {
+            Card(
+                colors = settingsCardColors(),
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+            ) {
+                BasicComponent(
+                    title = stringResource(R.string.linux_build_import_title),
+                    summary = stringResource(R.string.linux_build_import_summary),
+                )
+                val buildActionsEnabled = busyTarget == null && hostedInstall == null && pendingBuildComponent == null
+                val buildProgress = hostedInstall?.takeIf { it.title == buildTitle }
+                if (buildProgress != null || buildResultMessage != null) {
+                    BasicComponent(
+                        title = stringResource(R.string.linux_build_status),
+                        summary = buildProgress?.let { it.detail ?: context.getString(R.string.linux_installing) }
+                            ?: buildResultMessage,
+                    )
+                }
+                for (component in AndroidBuildComponent.entries) {
+                    val title = when (component) {
+                        AndroidBuildComponent.SDK -> R.string.linux_build_sdk
+                        AndroidBuildComponent.AAPT2 -> R.string.linux_build_aapt2
+                        AndroidBuildComponent.GRADLE -> R.string.linux_build_gradle
+                        AndroidBuildComponent.CACHE -> R.string.linux_build_cache
+                        AndroidBuildComponent.MAVEN -> R.string.linux_build_maven
+                    }
+                    val statusId = buildComponentStatus[component]
+                    val summary = when (statusId) {
+                        R.string.linux_build_present -> stringResource(R.string.linux_build_present, component.directory)
+                        R.string.linux_build_exists -> stringResource(R.string.linux_build_exists, component.directory)
+                        R.string.linux_build_missing -> stringResource(R.string.linux_build_missing, component.archive)
+                        else -> stringResource(R.string.linux_build_loading)
+                    }
+                    BasicComponent(title = stringResource(title), summary = summary)
+                    if (statusId == R.string.linux_build_missing) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        ) {
+                            TextButton(
+                                text = stringResource(R.string.linux_build_import),
+                                enabled = buildActionsEnabled,
+                                minWidth = 0.dp,
+                                minHeight = 32.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                onClick = {
+                                    pendingBuildComponent = component.name
+                                    pickBuildArchive.launch(arrayOf("*/*"))
+                                },
+                            )
+                            if (component == AndroidBuildComponent.GRADLE || component == AndroidBuildComponent.SDK) {
+                                val isGradle = component == AndroidBuildComponent.GRADLE
+                                TextButton(
+                                    text = stringResource(if (isGradle) R.string.linux_build_download else R.string.linux_build_sdk_guide),
+                                    enabled = buildActionsEnabled,
+                                    minWidth = 0.dp,
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    onClick = {
+                                        if (isGradle) downloadGradle()
+                                        else if (runCatching { uriHandler.openUri("https://developer.android.com/tools/sdkmanager") }.isFailure) {
+                                            buildResultMessage = context.getString(R.string.linux_build_guide_failed)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         item(key = "configuration-title") {
             SmallTitle(stringResource(R.string.linux_environment_configuration))
@@ -502,6 +674,17 @@ internal fun LinuxEnvironmentScreen(
         }
     }
 }
+
+
+private fun readBuildComponentStatus(workspace: File): Map<AndroidBuildComponent, Int> =
+    AndroidBuildComponent.entries.associateWith { component ->
+        when {
+            component.isPresent(workspace) -> R.string.linux_build_present
+            java.nio.file.Files.exists(File(workspace, component.directory).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ->
+                R.string.linux_build_exists
+            else -> R.string.linux_build_missing
+        }
+    }
 
 private fun Long.toReadableSize(context: Context): String = Formatter.formatShortFileSize(context, this)
 

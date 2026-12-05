@@ -86,6 +86,20 @@ internal object AgentConfirmGuard {
     val pendings: StateFlow<List<PendingApproval>> = mutablePendings.asStateFlow()
     private val mutableSubmissionStatus = MutableStateFlow<Map<String, String>>(emptyMap())
     val submissionStatus: StateFlow<Map<String, String>> = mutableSubmissionStatus.asStateFlow()
+    private val mutableApprovalHistory = MutableStateFlow<List<ApprovalHistory>>(emptyList())
+    val approvalHistory: StateFlow<List<ApprovalHistory>> = mutableApprovalHistory.asStateFlow()
+    private var historyLoaded = false
+
+    private fun saveApprovalHistory(history: List<ApprovalHistory>) {
+        if (history == mutableApprovalHistory.value) return
+        mutableApprovalHistory.value = history
+        PendingPromptStore.saveHistory(history)
+    }
+
+    fun clearApprovalHistory(conversationKey: String) = synchronized(lock) {
+        saveApprovalHistory(mutableApprovalHistory.value.filterNot { it.conversationKey == conversationKey })
+    }
+
     private data class Evidence(val operation: ApprovalOperation, val observation: String)
     private data class Observation(val visible: List<String>, val id: String, val display: String, val version: Long)
     private val observations = java.util.concurrent.ConcurrentHashMap<String, Observation>()
@@ -102,8 +116,22 @@ internal object AgentConfirmGuard {
 
     fun init(context: Context) = synchronized(lock) {
         PendingPromptStore.init(context)
+        val stored = if (!historyLoaded || mutablePendings.value.isEmpty()) PendingPromptStore.load() else emptyList()
+        if (!historyLoaded) {
+            historyLoaded = true
+            val history = PendingPromptStore.loadHistory()
+            mutableApprovalHistory.value = history
+            val existingTokens = history.mapTo(HashSet()) { it.token }
+            saveApprovalHistory(history + stored.mapNotNull { pending ->
+                if (pending.token in existingTokens || pending.conversationKey.isBlank() ||
+                    "\n裁决状态：" !in pending.body) return@mapNotNull null
+                val status = legacyApprovalHistoryStatus(pending.body.substringAfterLast("\n裁决状态："))
+                    ?: return@mapNotNull null
+                ApprovalHistory(pending.token, pending.conversationKey, pending.title, status, pending.createdAt)
+            })
+        }
         if (mutablePendings.value.isEmpty()) {
-            mutablePendings.value = PendingPromptStore.load().filter { !it.expired() }
+            mutablePendings.value = stored.filter { !it.expired() }
             // Questions need their original routing after process recreation, not an execution grant.
             // Never reconstruct SOURCE_GUARD authorization evidence from persisted card content.
             mutablePendings.value.filter {
@@ -205,8 +233,8 @@ internal object AgentConfirmGuard {
     private data class Decision(val text: String, val approve: Boolean = false, val remember: Boolean = false)
 
     /** Returns null intentionally: the shared submit path owns delivery, not selected-chat onSubmit. */
-    fun choose(context: Context?, token: String, optionId: String, conversationId: String = ""): String? {
-        submit(context, token, conversationId) { current ->
+    fun choose(context: Context?, token: String, optionId: String, conversationId: String = "", afterMessageId: String? = null): String? {
+        submit(context, token, conversationId, afterMessageId) { current ->
             val chosen = current.options.firstOrNull { it.id == optionId } ?: return@submit null
             if (current.source == PendingApproval.SOURCE_GUARD) {
                 if (optionId == PromptOptionId.REMEMBER && !current.canRemember) return@submit null
@@ -221,16 +249,16 @@ internal object AgentConfirmGuard {
         return null
     }
 
-    fun chooseMany(context: Context?, token: String, optionIds: List<String>, conversationId: String = ""): String? {
-        submit(context, token, conversationId) { current ->
+    fun chooseMany(context: Context?, token: String, optionIds: List<String>, conversationId: String = "", afterMessageId: String? = null): String? {
+        submit(context, token, conversationId, afterMessageId) { current ->
             if (current.source != PendingApproval.SOURCE_ASK || !current.allowMultiple || optionIds.isEmpty()) return@submit null
             val selected = optionIds.distinct().map { id -> current.options.firstOrNull { it.id == id } ?: return@submit null }
             Decision("用户对「${current.title}」选择了：${selected.joinToString("、") { it.label }}。")
         }
         return null
     }
-    fun chooseFreeform(context: Context?, token: String, text: String, extraIds: List<String> = emptyList(), conversationId: String = ""): String? {
-        submit(context, token, conversationId) { current ->
+    fun chooseFreeform(context: Context?, token: String, text: String, extraIds: List<String> = emptyList(), conversationId: String = "", afterMessageId: String? = null): String? {
+        submit(context, token, conversationId, afterMessageId) { current ->
             if (text.isBlank()) return@submit null
             val selected = extraIds.distinct().map { id -> current.options.firstOrNull { it.id == id } ?: return@submit null }
             Decision("用户对「${current.title}」补充：${text.trim()}。已选：${selected.joinToString("、") { it.label }}。" +
@@ -238,8 +266,8 @@ internal object AgentConfirmGuard {
         }
         return null
     }
-    fun skip(context: Context?, token: String, conversationId: String = ""): String? {
-        submit(context, token, conversationId) { Decision("用户跳过了「${it.title}」。未授予操作许可，危险操作必须停下。") }
+    fun skip(context: Context?, token: String, conversationId: String = "", afterMessageId: String? = null): String? {
+        submit(context, token, conversationId, afterMessageId) { Decision("用户跳过了「${it.title}」。未授予操作许可，危险操作必须停下。") }
         return null
     }
 
@@ -253,28 +281,46 @@ internal object AgentConfirmGuard {
         return false
     }
 
+    private fun recordApprovalSelection(current: PendingApproval, afterMessageId: String?) = synchronized(lock) {
+        if (mutableApprovalHistory.value.none { it.token == current.token }) {
+            saveApprovalHistory(mutableApprovalHistory.value + ApprovalHistory(
+                current.token, current.conversationKey, current.title, APPROVAL_SUBMITTING,
+                System.currentTimeMillis(), afterMessageId,
+            ))
+        }
+    }
+
     private fun status(token: String, message: String) = synchronized(lock) {
         mutableSubmissionStatus.value = mutableSubmissionStatus.value + (token to message)
         mutablePendings.value = mutablePendings.value.map {
             if (it.token == token) it.copy(body = it.body.substringBefore("\n裁决状态：") + "\n裁决状态：" + message) else it
         }
         PendingPromptStore.save(mutablePendings.value)
+        saveApprovalHistory(mutableApprovalHistory.value.map {
+            if (it.token == token) it.copy(status = approvalHistoryStatus(message)) else it
+        })
     }
 
-    private fun submit(context: Context?, token: String, conversation: String, build: (PendingApproval) -> Decision?) {
+    private fun submit(context: Context?, token: String, conversation: String, afterMessageId: String?, build: (PendingApproval) -> Decision?) {
         val current = mutablePendings.value.firstOrNull { it.token == token } ?: return
         if (current.conversationKey.isBlank() || (conversation.isNotBlank() && conversation != current.conversationKey)) {
             status(token, "未提交：会话归属不匹配。请返回原会话核对。")
             return
         }
+        val decision = build(current) ?: return
         if (current.expired()) {
+            recordApprovalSelection(current, afterMessageId)
             status(token, "未提交：问题或审批已过期，请在原会话重新发起；未投递回复，也未授予操作许可。")
             return
         }
-        val decision = build(current) ?: return
-        val app = context?.applicationContext ?: run { status(token, "未提交：无可用上下文。"); return }
+        val app = context?.applicationContext ?: run {
+            recordApprovalSelection(current, afterMessageId)
+            status(token, "未提交：无可用上下文。")
+            return
+        }
         if (!claims.begin(token)) return
-        status(token, "正在提交，尚未批准执行。")
+        recordApprovalSelection(current, afterMessageId)
+        status(token, APPROVAL_SUBMITTING)
         scope.launch {
             var accepted = false
             try {

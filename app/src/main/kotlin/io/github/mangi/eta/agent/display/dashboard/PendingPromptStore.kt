@@ -129,6 +129,31 @@ internal object PendingPromptStore {
         )
     }.getOrNull()
 
+    // Separate from the authorization queue. Never persist the user's answer or operation fields here.
+    fun saveHistory(history: List<ApprovalHistory>) {
+        val array = JSONArray()
+        history.forEach {
+            array.put(JSONObject().put("token", it.token).put("conversationKey", it.conversationKey)
+                .put("title", it.title).put("status", it.status).put("placedAt", it.placedAt)
+                .put("afterMessageId", it.afterMessageId))
+        }
+        prefs?.edit()?.putString("chat_history", array.toString())?.apply()
+    }
+
+    fun loadHistory(): List<ApprovalHistory> = runCatching {
+        val array = JSONArray(prefs?.getString("chat_history", null) ?: "[]")
+        (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val token = item.optString("token").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val owner = item.optString("conversationKey").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val status = item.optString("status").let {
+                if (it == APPROVAL_SUBMITTING) APPROVAL_UNCONFIRMED else it
+            }
+            ApprovalHistory(token, owner, item.optString("title"), status, item.optLong("placedAt"),
+                item.optString("afterMessageId").takeIf { it.isNotBlank() })
+        }.distinctBy { it.token }
+    }.getOrDefault(emptyList())
+
     fun clear() {
         prefs?.edit()?.remove(KEY)?.apply()
     }

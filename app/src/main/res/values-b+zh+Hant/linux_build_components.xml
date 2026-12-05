@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_build_title">Android 建置元件</string>
+    <string name="linux_build_import_title">安裝 Android 建置元件</string>
+    <string name="linux_build_import_summary">Gradle 可從官方下載，所有元件均可匯入對應的本機 TAR。Android SDK 提供官方手動安裝指南。不會覆寫 /workspace 的既有路徑。JDK 25 需另行設定。</string>
+    <string name="linux_build_sdk">Android SDK 37.2</string>
+    <string name="linux_build_aapt2">ARM64 AAPT2</string>
+    <string name="linux_build_gradle">Gradle 9.9.2 發行套件</string>
+    <string name="linux_build_cache">Gradle 相依性快取</string>
+    <string name="linux_build_maven">本機 Maven 儲存庫</string>
+    <string name="linux_build_present">工作區已偵測到：%1$s</string>
+    <string name="linux_build_missing">所需封存檔：%1$s</string>
+    <string name="linux_build_loading">正在檢查工作區…</string>
+    <string name="linux_build_import">匯入</string>
+    <string name="linux_build_checking">正在驗證 %1$s…</string>
+    <string name="linux_build_extracting">正在解開 %1$s…</string>
+    <string name="linux_build_restored">已安裝至工作區：%1$s</string>
+    <string name="linux_build_exists">路徑已存在，未覆寫：%1$s</string>
+    <string name="linux_build_bad_checksum">驗證不符，請選取 %1$s 對應的備份。</string>
+    <string name="linux_build_bad_archive">%1$s 的封存檔不符合要求，未安裝。</string>
+    <string name="linux_build_io_error">無法還原 %1$s，請檢查儲存空間與檔案存取權限。</string>
+    <string name="linux_build_status">元件安裝</string>
+    <string name="linux_build_download">下載安裝</string>
+    <string name="linux_build_downloading">正在下載 %1$s：%2$s / %3$s</string>
+    <string name="linux_build_download_failed">無法下載或驗證 %1$s。請檢查網路連線後重試。</string>
+    <string name="linux_build_sdk_guide">官方 SDK 指南</string>
+    <string name="linux_build_guide_failed">無法開啟官方 SDK 指南。</string>
+</resources>

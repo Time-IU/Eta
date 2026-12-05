@@ -16,20 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,16 +50,12 @@ import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.AgentToolsUiState
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.projectToolGroups
-import kotlinx.coroutines.launch
 import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPress
 import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -71,7 +63,6 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
 private const val ALL_GROUP_FILTER = "__all__"
 
@@ -131,176 +122,115 @@ fun AgentToolsScreen(
     }
 
     val capabilities = rememberDeviceCapabilities()
-    var showAll by rememberSaveable { mutableStateOf(false) }
     var selectedGroupId by rememberSaveable { mutableStateOf(ALL_GROUP_FILTER) }
-    val currentListState = rememberLazyListState()
-    val allListState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val currentGroups = projectToolGroups(state.groups, false, capabilities.root.isGranted, capabilities.tools.colorOs)
-    val allGroups = projectToolGroups(state.groups, true, capabilities.root.isGranted, capabilities.tools.colorOs)
-    val showScopeSelector = toolScopeDiffers(currentGroups, allGroups)
-    val pagerState = rememberPagerState(initialPage = if (showScopeSelector && showAll) 1 else 0, pageCount = { 2 })
-    LaunchedEffect(showScopeSelector) {
-        if (!showScopeSelector) {
-            showAll = false
-            pagerState.scrollToPage(0)
-        }
-    }
-    val currentPage by remember { derivedStateOf { pagerState.currentPage } }
-    val currentTopBarState = rememberTopAppBarState()
-    val allTopBarState = rememberTopAppBarState()
-    val activeListState = if (currentPage == 1) allListState else currentListState
-    val scrollBehavior = MiuixScrollBehavior(
-        state = if (currentPage == 1) allTopBarState else currentTopBarState,
-    )
-    val isContentScrolled by remember(activeListState) {
-        derivedStateOf { activeListState.canScrollBackward }
-    }
-    val contentUnderTopBar by remember(activeListState, scrollBehavior) {
-        derivedStateOf {
-            activeListState.canScrollBackward ||
-                scrollBehavior.state.overscrollOffset < -1f
-        }
-    }
+    val scrollBehavior = MiuixScrollBehavior(state = rememberTopAppBarState())
+    val isContentScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     PageScaffold(
         title = stringResource(R.string.compact_tools_title),
         onBack = { onAction(AgentToolsAction.NavigateBack) },
         modifier = modifier,
         scrollBehavior = scrollBehavior,
         isContentScrolled = isContentScrolled,
-        topBarBottomContent = { backdrop ->
-            val fallbackBackdrop = rememberLayerBackdrop()
-            if (showScopeSelector) GlassSegmentedTabRow(
-                tabs = listOf(
-                    stringResource(R.string.capability_current_device),
-                    stringResource(R.string.capability_all),
-                ),
-                selectedIndex = pagerState.targetPage,
-                onSelect = { index ->
-                    showAll = index == 1
-                    coroutineScope.launch { pagerState.springAnimateToPage(index) }
-                },
-                backdrop = backdrop ?: fallbackBackdrop,
-                surfaceAlpha = if (backdrop != null && contentUnderTopBar) 1f else 0f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = GlassTopAppBarDefaults.HorizontalPadding)
-                    .padding(top = 6.dp, bottom = 12.dp),
-            )
-        },
     ) { innerPadding, activeScrollBehavior, sidePadding ->
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = false,
-            beyondViewportPageCount = 1,
-            key = { it },
-        ) { page ->
-            val pageShowAll = page == 1
-            val pageListState = if (pageShowAll) allListState else currentListState
-            val pageVisibleGroups = if (pageShowAll) allGroups else currentGroups
-            val pageFilterId = if (selectedGroupId == ALL_GROUP_FILTER || pageVisibleGroups.any { it.id == selectedGroupId }) {
-                selectedGroupId
-            } else {
-                ALL_GROUP_FILTER
+        val pageFilterId = if (selectedGroupId == ALL_GROUP_FILTER || currentGroups.any { it.id == selectedGroupId }) {
+            selectedGroupId
+        } else {
+            ALL_GROUP_FILTER
+        }
+        val pageDisplayedGroups = if (pageFilterId == ALL_GROUP_FILTER) {
+            currentGroups
+        } else {
+            currentGroups.filter { it.id == pageFilterId }
+        }
+        val scrollState = activeScrollBehavior?.state
+        val nestedScrollConnection = activeScrollBehavior?.nestedScrollConnection
+        val onOverscrollChanged: (Float) -> Unit = remember(scrollState) {
+            { offset -> scrollState?.overscrollOffset = offset }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalCutoutPadding()
+                .scrollEndHaptic()
+                .overScrollVertical(onOffsetChanged = onOverscrollChanged)
+                .then(if (nestedScrollConnection != null) Modifier.nestedScroll(nestedScrollConnection) else Modifier),
+            contentPadding = PaddingValues(
+                start = sidePadding,
+                top = innerPadding.calculateTopPadding(),
+                end = sidePadding,
+            ),
+        ) {
+            item(key = "management-header") { managementHeader() }
+            item(key = "category-filter") {
+                ToolCategoryFilterStrip(
+                    groups = currentGroups,
+                    disabledTools = disabledTools,
+                    selectedGroupId = pageFilterId,
+                    onSelectGroup = { selectedGroupId = it },
+                )
             }
-            val pageDisplayedGroups = if (pageFilterId == ALL_GROUP_FILTER) {
-                pageVisibleGroups
-            } else {
-                pageVisibleGroups.filter { it.id == pageFilterId }
-            }
-            val scrollState = activeScrollBehavior?.state
-            val nestedScrollConnection = activeScrollBehavior?.nestedScrollConnection
-            val onOverscrollChanged: (Float) -> Unit = remember(scrollState, page, currentPage) {
-                { offset ->
-                    if (page == currentPage) {
-                        scrollState?.overscrollOffset = offset
+            if (pageFilterId == ALL_GROUP_FILTER) {
+                item(key = "capability-discovery") {
+                    Card(
+                        colors = settingsCardColors(),
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(top = 4.dp, bottom = 8.dp),
+                    ) {
+                        ArrowPreference(
+                            title = stringResource(R.string.capability_enhancements),
+                            summary = stringResource(R.string.capability_enhancements_summary),
+                            onClick = { onAction(AgentToolsAction.OpenEnhancements) },
+                        )
                     }
                 }
             }
-            LazyColumn(
-                state = pageListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .horizontalCutoutPadding()
-                    .scrollEndHaptic()
-                    .overScrollVertical(onOffsetChanged = onOverscrollChanged)
-                    .then(if (nestedScrollConnection != null) Modifier.nestedScroll(nestedScrollConnection) else Modifier),
-                contentPadding = PaddingValues(
-                    start = sidePadding,
-                    top = innerPadding.calculateTopPadding(),
-                    end = sidePadding,
-                ),
-            ) {
-                item(key = "management-header") { managementHeader() }
-                item(key = "category-filter") {
-                    ToolCategoryFilterStrip(
-                        groups = pageVisibleGroups,
-                        disabledTools = disabledTools,
-                        selectedGroupId = pageFilterId,
-                        onSelectGroup = { selectedGroupId = it },
-                    )
-                }
-                if (pageFilterId == ALL_GROUP_FILTER) {
-                    item(key = "capability-discovery") {
-                        Card(
-                            colors = settingsCardColors(),
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .padding(top = 4.dp, bottom = 8.dp),
-                        ) {
-                            ArrowPreference(
-                                title = stringResource(R.string.capability_enhancements),
-                                summary = stringResource(R.string.capability_enhancements_summary),
-                                onClick = { onAction(AgentToolsAction.OpenEnhancements) },
-                            )
+            pageDisplayedGroups.forEach { group ->
+                val enabledCount = group.tools.count { Prefs.isToolEnabledInSet(it.id, disabledTools) }
+                val allEnabled = enabledCount == group.tools.size
+                item(key = "${group.id}-title") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SmallTitle("${group.title} · $enabledCount/${group.tools.size}")
                         }
+                        GroupBatchTogglePill(
+                            allEnabled = allEnabled,
+                            onToggleAll = {
+                                setGroupEnabled(group.tools.map { it.id }, !allEnabled)
+                            },
+                        )
                     }
                 }
-                pageDisplayedGroups.forEach { group ->
-                    val enabledCount = group.tools.count { Prefs.isToolEnabledInSet(it.id, disabledTools) }
-                    val allEnabled = enabledCount == group.tools.size
-                    item(key = "${group.id}-title") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                SmallTitle("${group.title} · $enabledCount/${group.tools.size}")
-                            }
-                            GroupBatchTogglePill(
-                                allEnabled = allEnabled,
-                                onToggleAll = {
-                                    setGroupEnabled(group.tools.map { it.id }, !allEnabled)
-                                },
-                            )
-                        }
-                    }
-                    itemsIndexed(
-                        items = group.tools,
-                        key = { _, tool -> "${group.id}-${tool.id}" },
-                    ) { index, tool ->
-                        PreferenceGroupItem(
-                            isFirst = index == 0,
-                            isLast = index == group.tools.lastIndex,
-                            colors = settingsCardColors(),
-                        ) {
-                            ToolSwitchRow(
-                                tool = tool,
-                                checked = Prefs.isToolEnabledInSet(tool.id, disabledTools),
-                                onCheckedChange = { enabled -> setToolEnabled(tool.id, enabled) },
-                                rootGranted = capabilities.root.isGranted,
-                                capabilities = capabilities.tools,
-                                onAction = onAction,
-                            )
-                        }
+                itemsIndexed(
+                    items = group.tools,
+                    key = { _, tool -> "${group.id}-${tool.id}" },
+                ) { index, tool ->
+                    PreferenceGroupItem(
+                        isFirst = index == 0,
+                        isLast = index == group.tools.lastIndex,
+                        colors = settingsCardColors(),
+                    ) {
+                        ToolSwitchRow(
+                            tool = tool,
+                            checked = Prefs.isToolEnabledInSet(tool.id, disabledTools),
+                            onCheckedChange = { enabled -> setToolEnabled(tool.id, enabled) },
+                            rootGranted = capabilities.root.isGranted,
+                            capabilities = capabilities.tools,
+                            onAction = onAction,
+                        )
                     }
                 }
-                item(key = "bottom_spacer") {
-                    PageBottomSpacer()
-                }
+            }
+            item(key = "bottom_spacer") {
+                PageBottomSpacer()
             }
         }
     }

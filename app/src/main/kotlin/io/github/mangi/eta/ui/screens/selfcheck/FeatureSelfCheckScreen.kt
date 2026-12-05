@@ -1,5 +1,10 @@
 package io.github.mangi.eta.ui.screens.selfcheck
 
+import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
+import io.github.mangi.eta.agent.device.RootAccessStatus
+import io.github.mangi.eta.agent.device.classifyRootProbeOutcome
+import io.github.mangi.eta.core.AndroidAgentLogger
+
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,14 +46,6 @@ private const val STATE_PLATFORM = "● 系统不提供"
 private const val TEXT_STORE_NAME = "文本库体量"
 
 /** su 常见落点：只用来在「未实测」时显示位置，不再当授权依据。 */
-private val SU_PATHS = listOf(
-    "/system/bin/su",
-    "/system/xbin/su",
-    "/sbin/su",
-    "/debug_ramdisk/su",
-    "/data/adb/ksu/bin/su",
-)
-
 /** 单项自检结果：权限类项目带一个可跳转的 uri，方便直接去修。 */
 private data class SelfCheckItem(
     val name: String,
@@ -253,22 +250,15 @@ private suspend fun probeTextStore(context: Context): SelfCheckItem {
 
 /** 实测 Root：su 路径存在只是必要条件，真正判据是 su -c id -u 能不能返回 0。 */
 private fun probeRootState(): Pair<String, String> {
-    val path = SU_PATHS.firstOrNull { File(it).exists() }
-        ?: return STATE_MISSING to "未发现 su：灵屏、终端与特权功能会受限"
-    return runCatching {
-        val process = ProcessBuilder("su", "-c", "id -u").redirectErrorStream(true).start()
-        val finished = process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            return@runCatching STATE_MISSING to "su 存在（$path），但 su -c id -u 4 秒内没返回：可能弹了授权框没点，或已被拒绝"
-        }
-        val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
-        if (text == "0") {
-            STATE_OK to "su -c id -u 返回 0（$path），灵屏、终端与特权功能可用"
-        } else {
-            STATE_MISSING to "su 存在（$path）但没拿到 uid 0（输出「${text.ifBlank { "空" }}」），多半是被拒绝授权"
-        }
-    }.getOrElse { STATE_UNKNOWN to "su 探测失败：${it.message}" }
+    val result = BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = { true }).use {
+        it.execute("id -u", timeoutMillis = 4_000L, maxOutputBytes = 256)
+    }
+    return when (classifyRootProbeOutcome(false, result).first) {
+        RootAccessStatus.GRANTED -> STATE_OK to "su -c id -u 返回 0"
+        RootAccessStatus.TIMED_OUT -> STATE_MISSING to "已启动 su，但检测超时；若有授权弹窗，请确认后重试"
+        RootAccessStatus.DENIED -> STATE_MISSING to "已启动 su，但未取得 UID 0；请检查是否拒绝授权"
+        else -> STATE_MISSING to "未能启动 su 或读取检测结果；请检查 Eta 是否可访问 su"
+    }
 }
 
 private fun bootSummary(stats: io.github.mangi.eta.core.BootReceipt.Stats): String =
@@ -303,8 +293,7 @@ private suspend fun runSelfCheck(context: Context, probeRoot: Boolean): SelfChec
     val a11yOk = grantedIn(a11y)
     // Root 只在「重新检测」时实测（会走 su，可能弹系统授权框）；首次进页面只报未实测。
     val rootState: Pair<String, String> = if (probeRoot) probeRootState() else {
-        val path = SU_PATHS.firstOrNull { File(it).exists() }
-        STATE_UNKNOWN to "未实测 su${if (path != null) "（存在 $path）" else "（没找到 su 文件）"}：点「重新检测」会执行 su -c id -u，可能弹授权框"
+        STATE_UNKNOWN to "尚未执行 su：点「重新检测」会执行 su -c id -u，可能弹授权框"
     }
     // 自动任务/巡检依赖的四项系统授权。
     val powerManager = context.getSystemService(android.os.PowerManager::class.java)

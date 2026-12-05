@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_build_title">Android 构建组件</string>
+    <string name="linux_build_import_title">安装 Android 构建组件</string>
+    <string name="linux_build_import_summary">Gradle 可从官方下载，所有组件都可导入对应的本地 TAR。Android SDK 提供官方手动安装指南。不会覆盖 /workspace 的已有路径。JDK 25 需另行配置。</string>
+    <string name="linux_build_sdk">Android SDK 37.2</string>
+    <string name="linux_build_aapt2">ARM64 AAPT2</string>
+    <string name="linux_build_gradle">Gradle 9.9.2 分发包</string>
+    <string name="linux_build_cache">Gradle 依赖缓存</string>
+    <string name="linux_build_maven">本地 Maven 仓库</string>
+    <string name="linux_build_present">工作区已检测到：%1$s</string>
+    <string name="linux_build_missing">所需归档：%1$s</string>
+    <string name="linux_build_loading">正在检查工作区…</string>
+    <string name="linux_build_import">导入</string>
+    <string name="linux_build_checking">正在校验 %1$s…</string>
+    <string name="linux_build_extracting">正在解包 %1$s…</string>
+    <string name="linux_build_restored">已安装到工作区：%1$s</string>
+    <string name="linux_build_exists">路径已存在，未覆盖：%1$s</string>
+    <string name="linux_build_bad_checksum">校验不匹配，请选择 %1$s 对应的备份。</string>
+    <string name="linux_build_bad_archive">%1$s 的归档不符合要求，未安装。</string>
+    <string name="linux_build_io_error">无法恢复 %1$s，请检查存储空间和文件访问权限。</string>
+    <string name="linux_build_status">组件安装</string>
+    <string name="linux_build_download">下载安装</string>
+    <string name="linux_build_downloading">正在下载 %1$s：%2$s / %3$s</string>
+    <string name="linux_build_download_failed">无法下载或校验 %1$s。请检查网络连接后重试。</string>
+    <string name="linux_build_sdk_guide">官方 SDK 指南</string>
+    <string name="linux_build_guide_failed">无法打开官方 SDK 指南。</string>
+</resources>

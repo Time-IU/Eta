@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_build_title">Android build components</string>
+    <string name="linux_build_import_title">Install Android build components</string>
+    <string name="linux_build_import_summary">Download Gradle from its official source or import a matching local TAR for any component. The Android SDK guide explains manual installation. Existing paths in /workspace are not overwritten. Set up JDK 25 separately.</string>
+    <string name="linux_build_sdk">Android SDK 37.2</string>
+    <string name="linux_build_aapt2">ARM64 AAPT2</string>
+    <string name="linux_build_gradle">Gradle 9.9.2 distribution</string>
+    <string name="linux_build_cache">Gradle dependency cache</string>
+    <string name="linux_build_maven">Local Maven repository</string>
+    <string name="linux_build_present">Found in the workspace: %1$s</string>
+    <string name="linux_build_missing">Required archive: %1$s</string>
+    <string name="linux_build_loading">Checking workspace…</string>
+    <string name="linux_build_import">Import</string>
+    <string name="linux_build_checking">Verifying %1$s…</string>
+    <string name="linux_build_extracting">Extracting %1$s…</string>
+    <string name="linux_build_restored">Installed in the workspace: %1$s</string>
+    <string name="linux_build_exists">Path already exists; left unchanged: %1$s</string>
+    <string name="linux_build_bad_checksum">Checksum did not match the supported backup for %1$s.</string>
+    <string name="linux_build_bad_archive">Invalid archive for %1$s; no component was installed.</string>
+    <string name="linux_build_io_error">Could not restore %1$s. Check storage space and file access.</string>
+    <string name="linux_build_status">Component installation</string>
+    <string name="linux_build_download">Download and install</string>
+    <string name="linux_build_downloading">Downloading %1$s: %2$s / %3$s</string>
+    <string name="linux_build_download_failed">Could not download or verify %1$s. Check your network connection and retry.</string>
+    <string name="linux_build_sdk_guide">Official SDK guide</string>
+    <string name="linux_build_guide_failed">Could not open the official SDK guide.</string>
+</resources>

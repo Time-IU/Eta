@@ -115,6 +115,9 @@ import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard
+import io.github.mangi.eta.agent.display.dashboard.ApprovalHistory
+import io.github.mangi.eta.agent.display.dashboard.APPROVAL_SUBMITTING
+import io.github.mangi.eta.agent.display.dashboard.PendingApproval
 import io.github.mangi.eta.ui.model.branchMessageOutline
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownStateCache
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -766,15 +769,31 @@ internal fun AgentConversationMessages(
     val search = searchState ?: LocalConversationSearch.current ?: rememberChatSearch(visibleMessages)
     val timelineCache = remember { TimelineEntriesCache() }
     val preserveSearchBoundaries = search.open || timelineCache.searchWasOpened
-    val timelineEntries = remember(visibleMessages, preserveSearchBoundaries) {
+    val recordedApprovals by AgentConfirmGuard.approvalHistory.collectAsState()
+    val approvalBoundaries = remember(recordedApprovals, conversationKey) {
+        recordedApprovals.asSequence().filter { it.conversationKey == conversationKey }
+            .mapNotNull { it.afterMessageId }.toSet()
+    }
+    val messageTimeline = remember(visibleMessages, preserveSearchBoundaries, approvalBoundaries) {
         visibleMessages.toTimelineEntries(
             previous = timelineCache.entries,
             preservePreviousWorkBoundaries = preserveSearchBoundaries,
+            breakWorkAfter = approvalBoundaries,
         )
     }
     SideEffect {
-        timelineCache.entries = timelineEntries
+        timelineCache.entries = messageTimeline
         if (search.open) timelineCache.searchWasOpened = true
+    }
+    val pendingApprovals by AgentConfirmGuard.pendings.collectAsState()
+    val historyTokens = remember(recordedApprovals) { recordedApprovals.mapTo(HashSet()) { it.token } }
+    val actionableApprovals = remember(pendingApprovals, historyTokens) {
+        pendingApprovals.filter { it.conversationKey.isNotBlank() && it.token !in historyTokens }
+    }
+    val localApproval = actionableApprovals.firstOrNull { it.conversationKey == conversationKey }
+    val otherApprovals = actionableApprovals.filter { it.conversationKey != conversationKey }
+    val timelineEntries = remember(messageTimeline, recordedApprovals, conversationKey, hasEarlierMessages) {
+        messageTimeline.withApprovalHistory(recordedApprovals, conversationKey, hasEarlierMessages)
     }
     val searchHit = search.hit
     val searchEntryIndex = remember(timelineEntries, searchHit?.messageId) {
@@ -809,7 +828,7 @@ internal fun AgentConversationMessages(
         }
     }
     val activeWorkProcessKey = if (isStreaming) {
-        (timelineEntries.lastOrNull() as? AgentTimelineEntry.WorkProcess)?.key
+        (messageTimeline.lastOrNull() as? AgentTimelineEntry.WorkProcess)?.key
     } else {
         null
     }
@@ -843,11 +862,7 @@ internal fun AgentConversationMessages(
             }
     }
     val earlierMessagesItemCount = if (hasEarlierMessages) 1 else 0
-    // 审批卡：AI 被拦下来的一步。挂在列表末尾跟消息一起滚，不另占浮层。
-    val pendingApprovals by AgentConfirmGuard.pendings.collectAsState()
-    val confirmContext = LocalContext.current
-    val approvalItemCount = pendingApprovals.count { it.conversationKey.isNotBlank() && it.conversationKey != conversationKey } +
-        if (pendingApprovals.any { it.conversationKey.isNotBlank() && it.conversationKey == conversationKey }) 1 else 0
+    val approvalItemCount = otherApprovals.size + if (localApproval != null) 1 else 0
     val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount + approvalItemCount
     val isUserDragging by scrollState.interactionSource.collectIsDraggedAsState()
     val isAtBottom by remember(scrollState) {
@@ -1182,6 +1197,11 @@ internal fun AgentConversationMessages(
                                         )
                                     }
 
+                                    is AgentTimelineEntry.ApprovalResult -> ApprovalHistoryCard(
+                                        record = entry.record,
+                                        retry = pendingApprovals.firstOrNull { it.token == entry.record.token && !it.expired() },
+                                    )
+
                                     is AgentTimelineEntry.WorkProcess -> {
                                         AgentWorkProcess(
                                             id = entry.key,
@@ -1197,46 +1217,12 @@ internal fun AgentConversationMessages(
                             }
                         }
                     }
-            pendingApprovals.firstOrNull {
-                it.conversationKey.isNotBlank() && it.conversationKey == conversationKey
-            }?.let { approval ->
-                item(key = "approval-card") {
-                    AgentApprovalCard(
-                        approval = AgentApprovalUi(
-                            token = approval.token,
-                            title = approval.title,
-                            // 提问不是危险动作，别把「不可撤销」贴到问卷上。
-                            riskLabel = if (approval.source == io.github.mangi.eta.agent.display.dashboard.PendingApproval.SOURCE_ASK) "" else approval.riskLabel,
-                            fields = approval.fields.map { it.label to it.value },
-                            quiet = approval.quiet,
-                            repeatCount = approval.repeatCount,
-                            body = approval.body,
-                            options = approval.options.map {
-                                AgentApprovalOptionUi(it.id, it.label, it.description)
-                            },
-                            allowMultiple = approval.allowMultiple,
-                        ),
-                        // Guard owns asynchronous delivery and ACK. Never send again through the selected composer.
-                        onChoose = { id ->
-                            AgentConfirmGuard.choose(confirmContext, approval.token, id, approval.conversationKey)
-                        },
-                        onChooseMany = { ids ->
-                            AgentConfirmGuard.chooseMany(confirmContext, approval.token, ids, approval.conversationKey)
-                        },
-                        onChooseFreeform = { text, extraIds ->
-                            AgentConfirmGuard.chooseFreeform(confirmContext, approval.token, text, extraIds, approval.conversationKey)
-                        },
-                        onEditingChanged = { onCardEditingChanged?.invoke(it) },
-                        onSkip = {
-                            AgentConfirmGuard.skip(confirmContext, approval.token, approval.conversationKey)
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+            localApproval?.let { approval ->
+                item(key = "approval-card-${approval.token}") {
+                    ChatApprovalPrompt(approval, visibleMessages.lastOrNull()?.id, onCardEditingChanged)
                 }
             }
-            pendingApprovals.filter {
-                it.conversationKey.isNotBlank() && it.conversationKey != conversationKey
-            }.forEach { other ->
+            otherApprovals.forEach { other ->
                 item(key = "approval-elsewhere-${other.token}") {
                     // 一行灰字太容易被划过去，改成带底色的卡片：标题 + 问题 + 去处理。
                     Column(
@@ -1321,12 +1307,81 @@ internal fun AgentConversationMessages(
 }
 
 internal fun chatSearchTimelineIndex(entries: List<AgentTimelineEntry>, messageId: String?): Int =
-    if (messageId == null) -1 else entries.indexOfFirst { entry ->
-        when (entry) {
-            is AgentTimelineEntry.Message -> entry.message.id == messageId
-            is AgentTimelineEntry.WorkProcess -> entry.messages.any { it.id == messageId }
+    if (messageId == null) -1 else entries.indexOfFirst { it.containsMessage(messageId) }
+
+@Composable
+private fun ApprovalHistoryCard(record: ApprovalHistory, retry: PendingApproval?) {
+    var expanded by remember(record.token, record.status) { mutableStateOf(false) }
+    val canReview = retry != null && !retry.expired() &&
+        (record.status.startsWith("未确认送达：") || record.status.startsWith("未提交："))
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(record.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface)
+        Text(record.status, style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (canReview) {
+            Text(
+                if (expanded) "收起" else "查看原确认",
+                modifier = Modifier.clickable { expanded = !expanded }.padding(vertical = 8.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
+            )
         }
     }
+    // Explicitly opening this never sends anything. All choices still use the original guard.
+    if (canReview && expanded && retry != null && record.status != APPROVAL_SUBMITTING) {
+        ChatApprovalPrompt(retry, record.afterMessageId, onSelected = { expanded = false })
+    }
+}
+
+@Composable
+private fun ChatApprovalPrompt(
+    approval: PendingApproval,
+    afterMessageId: String?,
+    onCardEditingChanged: ((Boolean) -> Unit)? = null,
+    onSelected: () -> Unit = {},
+) {
+    val confirmContext = LocalContext.current
+    AgentApprovalCard(
+        approval = AgentApprovalUi(
+            token = approval.token,
+            title = approval.title,
+            // 提问不是危险动作，别把「不可撤销」贴到问卷上。
+            riskLabel = if (approval.source == PendingApproval.SOURCE_ASK) "" else approval.riskLabel,
+            fields = approval.fields.map { it.label to it.value },
+            quiet = approval.quiet,
+            repeatCount = approval.repeatCount,
+            body = approval.body,
+            options = approval.options.map {
+                AgentApprovalOptionUi(it.id, it.label, it.description)
+            },
+            allowMultiple = approval.allowMultiple,
+        ),
+        // Guard owns asynchronous delivery and ACK. Never send again through the selected composer.
+        onChoose = { id ->
+            onSelected()
+            AgentConfirmGuard.choose(confirmContext, approval.token, id, approval.conversationKey, afterMessageId)
+        },
+        onChooseMany = { ids ->
+            onSelected()
+            AgentConfirmGuard.chooseMany(confirmContext, approval.token, ids, approval.conversationKey, afterMessageId)
+        },
+        onChooseFreeform = { text, extraIds ->
+            onSelected()
+            AgentConfirmGuard.chooseFreeform(confirmContext, approval.token, text, extraIds, approval.conversationKey, afterMessageId)
+        },
+        onEditingChanged = { onCardEditingChanged?.invoke(it) },
+        onSkip = {
+            onSelected()
+            AgentConfirmGuard.skip(confirmContext, approval.token, approval.conversationKey, afterMessageId)
+        },
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
 
 private data class BottomFollowLayout(
     val enabled: Boolean,
@@ -1377,10 +1432,15 @@ internal fun smoothBottomFollowStep(
 internal fun AgentTimelineEntry.containsMessage(messageId: String): Boolean = when (this) {
     is AgentTimelineEntry.Message -> message.id == messageId
     is AgentTimelineEntry.WorkProcess -> messages.any { message -> message.id == messageId }
+    is AgentTimelineEntry.ApprovalResult -> false
 }
 
 internal sealed interface AgentTimelineEntry {
     val key: String
+
+    data class ApprovalResult(val record: ApprovalHistory) : AgentTimelineEntry {
+        override val key: String = record.timelineKey
+    }
 
     data class Message(
         val message: AgentChatMessageUi,
@@ -1401,6 +1461,7 @@ internal sealed interface AgentTimelineEntry {
 internal fun List<AgentChatMessageUi>.toTimelineEntries(
     previous: List<AgentTimelineEntry> = emptyList(),
     preservePreviousWorkBoundaries: Boolean = false,
+    breakWorkAfter: Set<String> = emptySet(),
 ): List<AgentTimelineEntry> = buildList {
     val previousWorkByMessageId = previous.asSequence()
         .filterIsInstance<AgentTimelineEntry.WorkProcess>()
@@ -1434,6 +1495,7 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
                 flushWorkProcess()
             }
             workMessages += message
+            if (message.id in breakWorkAfter) flushWorkProcess()
         } else {
             flushWorkProcess()
             add(AgentTimelineEntry.Message(message))
@@ -1442,7 +1504,41 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
     flushWorkProcess()
 }
 
+/** Resolved approvals are ordinary timeline rows. ACKs only update their status, never their position. */
+internal fun List<AgentTimelineEntry>.withApprovalHistory(
+    history: List<ApprovalHistory>,
+    conversationKey: String,
+    hasEarlierMessages: Boolean,
+): List<AgentTimelineEntry> {
+    if (conversationKey.isBlank()) return this
+    val local = history.filter { it.conversationKey == conversationKey }
+    if (local.isEmpty()) return this
+    val times = map { entry ->
+        when (val message = (entry as? AgentTimelineEntry.Message)?.message) {
+            is UserMessageUi -> message.createdAt
+            is AgentMessageUi -> message.createdAt
+            else -> 0L
+        }
+    }
+    val firstKnown = times.firstOrNull { it > 0 }
+    val insertions = local.sortedBy { it.placedAt }.mapNotNull { record ->
+        val anchor = record.afterMessageId?.let { id -> indexOfLast { it.containsMessage(id) } } ?: -1
+        if (anchor >= 0) return@mapNotNull (anchor + 1) to AgentTimelineEntry.ApprovalResult(record)
+        // Don't surface an old card at the top of a just-loaded recent page.
+        if (hasEarlierMessages && (firstKnown == null || record.placedAt < firstKnown)) return@mapNotNull null
+        val next = times.indexOfFirst { it > record.placedAt }
+        (if (next < 0) size else next) to AgentTimelineEntry.ApprovalResult(record)
+    }.groupBy({ it.first }, { it.second })
+    return buildList {
+        for (index in 0..this@withApprovalHistory.size) {
+            insertions[index]?.let { addAll(it) }
+            this@withApprovalHistory.getOrNull(index)?.let { add(it) }
+        }
+    }
+}
+
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
+    is AgentTimelineEntry.ApprovalResult -> AgentTimelineEntry.ApprovalResult::class
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class
     is AgentTimelineEntry.Message -> message::class
 }
