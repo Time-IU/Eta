@@ -3,107 +3,140 @@ package io.github.mangi.eta.agent.github
 import android.content.Context
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
+import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.core.AndroidAgentLogger
 import java.io.File
+import java.io.IOException
 import java.util.Base64
 
-/**
- * 把 GitHub 凭据同步进 Linux 环境，让终端里的 git / gh 直接可用。
- *
- * 写两个位置，按需：
- *  - `~/.git-credentials` + `.gitconfig` 的 credential.helper = store：不依赖 gh 也能 clone/push
- *  - `~/.config/gh/hosts.yml`：装了 gh 时让 gh 命令与 `gh auth git-credential` 一并可用
- *
- * 必须用 root 写：Linux 环境里的 `/root` 归 chroot 的 root 所有（700），
- * App 自身的 uid 写不进去（会 EACCES）。所以这里把整段落盘逻辑拼成固定脚本，
- * 交给 su 执行；脚本内容只由本文件的常量与 base64 编码后的凭据组成。
- */
+/** PRoot uses the app's identity; only the independent chroot uses its existing Root path. */
 internal object GitHubTerminalSync {
     data class Result(
         val synced: List<String> = emptyList(),
         val skipped: List<String> = emptyList(),
         val error: String? = null,
-    ) {
-        val ok: Boolean get() = error == null && synced.isNotEmpty()
-    }
+    )
 
     private val executor = BoundedRootCommandExecutor(AndroidAgentLogger)
 
+    @Synchronized
     fun sync(context: Context, login: String, token: String): Result {
-        val ready = readyEnvironments(context)
-        if (ready.isEmpty()) {
-            return Result(skipped = LinuxDistribution.entries.map { it.wireName })
-        }
-        val credentials = encode("https://x-access-token:$token@github.com\n")
-        val hosts = encode(
-            buildString {
-                appendLine("github.com:")
-                appendLine("    user: $login")
-                appendLine("    oauth_token: $token")
-                appendLine("    git_protocol: https")
-            },
-        )
-        val script = buildString {
-            append("set -e\n")
-            ready.forEach { (_, rootfs) ->
-                val home = File(rootfs, "root").absolutePath
-                val gitConfig = "$home/.gitconfig"
-                append("mkdir -p '$home/.config/gh'\n")
-                append("printf %s '$credentials' | base64 -d > '$home/.git-credentials'\n")
-                append("chmod 600 '$home/.git-credentials'\n")
-                append("[ -f '$gitConfig' ] || : > '$gitConfig'\n")
-                append("grep -q 'credential \"https://github.com\"' '$gitConfig' 2>/dev/null || ")
-                append("printf '\\n[credential \"https://github.com\"]\\n\\thelper = store\\n' >> '$gitConfig'\n")
-                append("grep -q '^[[:space:]]*email' '$gitConfig' 2>/dev/null || ")
-                append("printf '\\n[user]\\n\\tname = $login\\n\\temail = ${login}@users.noreply.github.com\\n' >> '$gitConfig'\n")
-                append("chmod 600 '$gitConfig'\n")
-                append("if [ -x '$rootfs/usr/bin/gh' ] || [ -x '$rootfs/usr/local/bin/gh' ]; then ")
-                append("printf %s '$hosts' | base64 -d > '$home/.config/gh/hosts.yml'; ")
-                append("chmod 600 '$home/.config/gh/hosts.yml'; fi\n")
+        if (!login.matches(Regex("[A-Za-z0-9-]{1,39}"))) return Result(error = "GitHub 用户名格式无效")
+        val credentials = "https://x-access-token:$token@github.com\n"
+        val hosts = "github.com:\n    user: $login\n    oauth_token: $token\n    git_protocol: https\n"
+        return forEnvironments(context, includeInactive = false) { backend, rootfs ->
+            when (backend) {
+                LinuxExecutionBackend.PROOT -> {
+                    val ghInstalled = listOf("usr/bin/gh", "usr/local/bin/gh").any { File(rootfs, it).canExecute() }
+                    ProotGitHubCredentials(context.filesDir.toPath(), rootfs.toPath())
+                        .write(login, credentials, hosts.takeIf { ghInstalled })
+                    null
+                }
+                LinuxExecutionBackend.CHROOT -> executeChroot(chrootSyncScript(rootfs, login, credentials, hosts))
             }
         }
-        val result = runCatching { executor.execute(script, timeoutMillis = 20_000) }
-            .getOrElse { return Result(skipped = ready.map { it.first.wireName }, error = it.message ?: "写入失败") }
-        if (!result.ok) {
-            return Result(
-                skipped = ready.map { it.first.wireName },
-                error = describe(result.errorCode, result.stderr),
-            )
-        }
-        return Result(synced = ready.map { it.first.wireName })
     }
 
-    fun clear(context: Context): Result {
-        val ready = readyEnvironments(context)
-        if (ready.isEmpty()) return Result(skipped = LinuxDistribution.entries.map { it.wireName })
-        val script = buildString {
-            append("set -e\n")
-            ready.forEach { (_, rootfs) ->
+    @Synchronized
+    fun clear(context: Context): Result = forEnvironments(context, includeInactive = true) { backend, rootfs ->
+        when (backend) {
+            LinuxExecutionBackend.PROOT -> {
+                ProotGitHubCredentials(context.filesDir.toPath(), rootfs.toPath()).clear()
+                null
+            }
+            LinuxExecutionBackend.CHROOT -> {
                 val home = File(rootfs, "root").absolutePath
-                append("rm -f '$home/.git-credentials' '$home/.config/gh/hosts.yml'\n")
+                executeChroot("set -e\nrm -f ${quote("$home/.git-credentials")} ${quote("$home/.config/gh/hosts.yml")}\n")
             }
         }
-        val result = runCatching { executor.execute(script, timeoutMillis = 20_000) }
-            .getOrElse { return Result(error = it.message ?: "清除失败") }
-        return if (result.ok) Result(synced = ready.map { it.first.wireName }) else {
-            Result(error = describe(result.errorCode, result.stderr))
+    }
+
+    private fun forEnvironments(
+        context: Context,
+        includeInactive: Boolean,
+        action: (LinuxExecutionBackend, File) -> String?,
+    ): Result = collectResults(LinuxDistribution.entries.flatMap { distribution ->
+        val selected = LinuxEnvironmentPaths.rootfsDir(context, distribution)
+        val backends = if (includeInactive) LinuxExecutionBackend.entries else {
+            listOf(LinuxEnvironmentPaths.backendOf(selected.absolutePath))
+        }
+        backends.map { backend ->
+            val name = "${distribution.wireName} (${backend.wireName})"
+            name to {
+                val rootfs = if (includeInactive) LinuxEnvironmentPaths.rootfsDir(context, distribution, backend) else selected
+                if (!LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath)) Outcome.NotReady
+                else action(backend, rootfs)?.let { Outcome.Failed(it) } ?: Outcome.Done
+            }
+        }
+    })
+
+    internal sealed interface Outcome {
+        data object NotReady : Outcome
+        data object Done : Outcome
+        data class Failed(val description: String) : Outcome
+    }
+
+    internal fun collectResults(operations: List<Pair<String, () -> Outcome>>): Result {
+        val synced = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        operations.forEach { (name, operation) ->
+            val outcome = try {
+                operation()
+            } catch (_: IOException) {
+                Outcome.Failed("无法安全访问凭据；旧版文件或目录可能需要手动处理")
+            } catch (_: SecurityException) {
+                Outcome.Failed("没有访问凭据文件的权限")
+            } catch (_: IllegalArgumentException) {
+                Outcome.Failed("环境路径无效")
+            }
+            when (outcome) {
+                Outcome.Done -> synced += name
+                Outcome.NotReady -> skipped += name
+                is Outcome.Failed -> errors += "$name：${outcome.description}"
+            }
+        }
+        return Result(synced, skipped, errors.joinToString("；").ifEmpty { null })
+    }
+
+    private fun executeChroot(script: String): String? {
+        val result = try {
+            executor.execute(script, timeoutMillis = 20_000)
+        } catch (_: Exception) {
+            return "Root 命令未完成"
+        }
+        if (result.ok) return null
+        return when (result.errorCode) {
+            "ROOT_REQUIRED" -> "需要 Root 权限"
+            "ROOT_UNAVAILABLE" -> "拿不到 Root（su 不可用）"
+            else -> "Root 命令失败（${result.errorCode}）"
         }
     }
 
-    private fun readyEnvironments(context: Context): List<Pair<LinuxDistribution, File>> =
-        LinuxDistribution.entries.mapNotNull { distribution ->
-            val rootfs = LinuxEnvironmentPaths.rootfsDir(context, distribution)
-            if (LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath)) distribution to rootfs else null
+    private fun chrootSyncScript(rootfs: File, login: String, credentials: String, hosts: String): String {
+        val home = File(rootfs, "root").absolutePath
+        val config = quote("$home/.gitconfig")
+        val credentialsFile = quote("$home/.git-credentials")
+        val ghDir = quote("$home/.config/gh")
+        val ghHosts = quote("$home/.config/gh/hosts.yml")
+        return buildString {
+            append("set -e\numask 077\n")
+            append("mkdir -p $ghDir\n")
+            append("printf %s '${encode(credentials)}' | base64 -d > $credentialsFile\n")
+            append("chmod 600 $credentialsFile\n")
+            append("[ -f $config ] || : > $config\n")
+            append("grep -q 'credential \"https://github.com\"' $config 2>/dev/null || ")
+            append("printf '\\n[credential \"https://github.com\"]\\n\\thelper = store\\n' >> $config\n")
+            append("grep -q '^[[:space:]]*email' $config 2>/dev/null || ")
+            append("printf '\\n[user]\\n\\tname = $login\\n\\temail = $login@users.noreply.github.com\\n' >> $config\n")
+            append("chmod 600 $config\n")
+            append("if [ -x ${quote("$rootfs/usr/bin/gh")} ] || [ -x ${quote("$rootfs/usr/local/bin/gh")} ]; then\n")
+            append("printf %s '${encode(hosts)}' | base64 -d > $ghHosts\n")
+            append("chmod 600 $ghHosts\nfi\n")
         }
-
-    private fun describe(code: String, stderr: String): String = when (code) {
-        "ROOT_REQUIRED" -> "需要 Root 权限才能写入 Linux 环境"
-        "ROOT_UNAVAILABLE" -> "拿不到 Root（su 不可用）"
-        "ROOT_INPUT_LIMIT", "ROOT_EXECUTOR_CLOSED" -> "写入被拒绝（$code）"
-        else -> stderr.take(160).ifBlank { "写入失败（$code）" }
     }
 
-    private fun encode(text: String): String =
-        Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
+    private fun quote(text: String): String = "'${text.replace("'", "'\\''")}'"
+    private fun encode(text: String): String = Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
 }

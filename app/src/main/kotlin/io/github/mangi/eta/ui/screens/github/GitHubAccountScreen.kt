@@ -109,7 +109,7 @@ internal fun GitHubAccountScreen(onBack: () -> Unit) {
                 EtaPreferenceGroup {
                     EtaSwitchPreference(
                         title = "同步给终端 git",
-                        summary = terminalSummary(state as GitHubAccountState.Connected),
+                        summary = terminalSummary(state as GitHubAccountState.Connected, syncEnabled),
                         checked = syncEnabled,
                         onCheckedChange = { enabled ->
                             syncEnabled = enabled
@@ -131,7 +131,7 @@ internal fun GitHubAccountScreen(onBack: () -> Unit) {
             EtaPreferenceGroup {
                 EtaPreference(
                     title = "token 存在哪",
-                    summary = "用 Android Keystore 加密后只存在本机；开启终端同步时会写入 Linux 环境的 git 凭据文件（仅 root 可读）。",
+                    summary = "用 Android Keystore 加密后只存在本机；开启终端同步时会写入 Linux 环境的 git 凭据文件（文件权限为 600）。",
                 )
                 EtaPreferenceDivider(hasLeading = false)
                 EtaPreference(
@@ -148,17 +148,13 @@ internal fun GitHubAccountScreen(onBack: () -> Unit) {
     }
 }
 
-private fun terminalSummary(state: GitHubAccountState.Connected): String = when {
-    state.syncError != null -> "写入失败：${state.syncError}"
-
-    state.syncedTerminals.isNotEmpty() && state.pendingTerminals.isEmpty() ->
-        "已写入：${state.syncedTerminals.joinToString("、")}"
-
-    state.syncedTerminals.isNotEmpty() ->
-        "已写入：${state.syncedTerminals.joinToString("、")}；未就绪：${state.pendingTerminals.joinToString("、")}"
-
-    state.pendingTerminals.isNotEmpty() ->
-        "等 Linux 环境就绪后再同步（${state.pendingTerminals.joinToString("、")}）"
-
-    else -> "开启后会把凭据写进 Linux 环境"
-}
+private fun terminalSummary(state: GitHubAccountState.Connected, enabled: Boolean): String =
+    buildList {
+        if (state.syncedTerminals.isNotEmpty()) {
+            add("${if (enabled) "已写入" else "已清除"}：${state.syncedTerminals.joinToString("、")}")
+        }
+        if (state.pendingTerminals.isNotEmpty() && enabled) {
+            add("未就绪：${state.pendingTerminals.joinToString("、")}")
+        }
+        state.syncError?.let { add("${if (enabled) "写入失败" else "清除失败"}：$it") }
+    }.joinToString("；").ifEmpty { "开启后会把凭据写进 Linux 环境" }
