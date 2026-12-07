@@ -1,22 +1,27 @@
-＃Releases更新
-＃Eta 4.1.0 — Time-IU 定制版
-这是 Time-IU/Eta 的独立正式版，不是 Mangi-11/Eta 官方发布。定制版按自身功能和兼容性变化编号，不跟随上游版本号或发版日期。
+# Eta · Time-IU 定制版
 
-上游基线与提交号
-上游仓库：Mangi-11/Eta
-上游版本基线：v4.0.0，标签提交 26e98351cefaf1151b7cca649b2b04f0c860ec27
-实际整合的上游快照：33be0314b1cbbfdc93504b26425d48f937b9db80（在 v4.0.0 标签之后）
-延续的定制版基线：v3.4.4-por-conversation-cleanup，提交 15ced0cb32d39a199727b9b54bddf0834d5fffbf
+**简体中文** | [English](README_EN.md)
 
-# Eta · Time-IU 定制版（3.4.4+local.horizontal-regions）
+本仓库是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的非官方定制分支，整合了 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的部分改动。定制版独立编号，不代表上游发布或背书。
 
-基于上游 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 官方 **v3.4.4**（提交 [`83a25e71`](https://github.com/Mangi-11/Eta/commit/83a25e71eed1e5d8dadbd330362e3999b46595d9)）的非官方个人定制分支。本仓库保留上游历史、署名与基础能力（手机 GUI Agent、终端与 Linux 环境、长期记忆、Skills 与 MCP 等），重点围绕**双主题统一、消息与手势交互、省 Token 与上下文按需管理、本机多引擎离线语音、后台画布与执行可靠性**进行扩展与修复。
+[下载 v4.2.5-rc.13（预发布）](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.13) · [发布源码](https://github.com/Time-IU/Eta/tree/v4.2.5-rc.13) · [第三方声明](THIRD_PARTY.md)
 
-> 非官方预发布分支：由 Time-IU 在 AI 辅助下维护与整合，仅用于个人学习、技术交流与非商业用途，**不代表上游作者认可或背书**。
+## 相比上游 Eta v4.0.0
 
-[下载最新版（v3.4.4-por-horizontal-regions）](https://github.com/Time-IU/Eta/releases/tag/v3.4.4-por-horizontal-regions) · [构建说明](BUILD.md) · [第三方组件与模型许可](THIRD_PARTY.md) · [问题反馈](https://github.com/Time-IU/Eta/issues) · [English](README_EN.md)
+对照基准为 [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0)（`26e98351`）。以下是定制版的主要差异，包含本分支修改、Eta-por 整合及部分后续上游改动，并非全部为本分支原创，也不是完整差异清单。
 
----
+| 方面 | 定制版的主要变化 |
+| --- | --- |
+| 聊天富回复 | 原生折线图、柱状图和环形图；Mermaid 离线预览和全屏查看；图片网格；表单回填草稿；长文卡片编辑与 Markdown 导出；增强代码高亮。可在设置中打开「富格式样例」。表单回填不自动发送，计划卡不代表任务已执行。 |
+| 图片缓存 | 远程图片仍需手动首次加载；成功后写入本地缓存。缓存仍在时，切换会话、滚回消息或重启后可直接显示，无需重新请求图片。本次不改代理配置。 |
+| 聊天界面与上下文 | 延续 COUI / Miuix 定制外观；按会话保留输入草稿，调整聊天横滑与抽屉的手势冲突，细化上下文与缓存状态显示及长会话的上下文准备。 |
+| 本机语音 | 在上游语音能力之外，整合多引擎离线识别及模型下载、导入和管理；模型权重不随 APK 打包。 |
+| 后台画布与工具 | 调整后台画布接管和授权裁决的呈现，保留原消息流里的裁决记录；未收到回执时不显示为已送达。工具管理按当前设备展示。 |
+| 手机端构建 | Linux 工具环境支持导入和校验 Android 构建组件，提供 Gradle 官方下载与 Android SDK 安装指引；PRoot 与 chroot 分别处理 GitHub 凭据同步结果。 |
+
+**验证范围**：最低 Android 14。本候选版通过本机离线 Release 构建、11 项定向回归和 APK 签名校验；未做 rc.13 覆盖安装或真机断网切回会话验收。不使用 GitHub Actions 构建。
+
+> 下方为 3.4.4 定制版的历史演示，不代表 rc.13 的实机验收。
 
 ## 实机截图（3.4.4+local.horizontal-regions）
 

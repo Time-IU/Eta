@@ -1,12 +1,27 @@
-# Eta · Time-IU Custom Fork (`3.4.4+local.horizontal-regions`)
+# Eta · Time-IU Custom Fork
 
-An unofficial personal fork based on upstream [Mangi-11/Eta](https://github.com/Mangi-11/Eta) **v3.4.4** (commit [`83a25e71`](https://github.com/Mangi-11/Eta/commit/83a25e71eed1e5d8dadbd330362e3999b46595d9)). It preserves upstream history, attribution, and core capabilities (Android GUI Agent, terminal/Linux environment, persistent memory, Skills, and MCP) while focusing on **unified COUI/Miuix UI, gesture isolation and message interactions, token-saving tool profiles with on-demand history, multi-engine local offline speech, unified background canvas, and execution reliability**.
+[简体中文](README.md) | **English**
 
-> **Unofficial pre-release fork**: Maintained by Time-IU with AI assistance for personal study, technical exchange, and non-commercial use. **Not endorsed by or affiliated with the upstream maintainers.**
+This unofficial fork of [Mangi-11/Eta](https://github.com/Mangi-11/Eta) incorporates selected work from [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por). It uses independent version numbers and is not endorsed by upstream.
 
-[Download Latest (`v3.4.4-por-horizontal-regions`)](https://github.com/Time-IU/Eta/releases/tag/v3.4.4-por-horizontal-regions) · [Build Guide](BUILD.md) · [Third-Party Notices](THIRD_PARTY.md) · [Issues](https://github.com/Time-IU/Eta/issues) · [简体中文](README.md)
+[Download v4.2.5-rc.13 (pre-release)](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.13) · [Release source](https://github.com/Time-IU/Eta/tree/v4.2.5-rc.13) · [Third-party notices](THIRD_PARTY.md)
 
----
+## Compared with upstream Eta v4.0.0
+
+The comparison baseline is [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0) (`26e98351`). These highlights reflect fork changes, Eta-por integrations, and some later upstream work; they are not an exhaustive diff or a claim of original authorship.
+
+| Area | Key differences in the fork |
+| --- | --- |
+| Rich chat replies | Native line, bar, and donut charts; offline Mermaid previews and fullscreen viewing; image grids; forms that fill the draft; editable documents with Markdown export; and enhanced syntax highlighting. See Rich Reply Samples in Settings. Forms do not send automatically, and plan cards are not execution receipts. |
+| Image cache | Remote images still require a tap on first load. Successfully loaded images are cached locally and can be shown without a new request after switching chats, scrolling back, or restarting while the cache is intact. Proxy settings are unchanged. |
+| Chat UI and context | COUI / Miuix customization, per-conversation drafts, gesture conflict handling for horizontally scrollable chat content, and refinements to context preparation and usage indicators. |
+| Local speech | Multi-engine offline recognition and model download, import, and management. Model weights are not bundled with the APK. |
+| Background canvas and tools | Changes to canvas handoff and how approval decisions are shown. Decision cards stay in the message stream; delivery is not shown as confirmed without a receipt. Tool management shows the current device's tools. |
+| On-device builds | Import and verify Android build components in the Linux environment, with official Gradle download and Android SDK setup guidance. GitHub credential sync reports PRoot and chroot separately. |
+
+**Verification**: Android 14 or later. This candidate passed a local offline Release build, 11 targeted regression tests, and APK signature verification. An in-place device upgrade and offline chat-switching test have not been performed on rc.13. GitHub Actions was not used to build it.
+
+> The material below documents the historical 3.4.4 fork; it is not device validation of rc.13.
 
 ## Device Screenshots (`3.4.4+local.horizontal-regions`)
 
