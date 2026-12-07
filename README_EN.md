@@ -1,10 +1,29 @@
-# Eta
+# Eta · Time-IU Custom Fork
 
 [简体中文](README.md) | **English**
 
-This is the **unofficial Time-IU fork** of [Mangi-11/Eta](https://github.com/Mangi-11/Eta), with custom work incorporating [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por). This merge worktree is not a released or device-validated build. The upstream capability guide below is retained as reference.
+This unofficial fork of [Mangi-11/Eta](https://github.com/Mangi-11/Eta) incorporates selected work from [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por). It uses independent version numbers and is not endorsed by upstream.
 
-Build locally using [BUILD.md](BUILD.md); GitHub Actions and other CI services are not a build target for this fork. See [third-party notices](THIRD_PARTY.md) and the [custom integration notes](docs/custom/eta-por-integration.md) for attribution and licensing boundaries.
+[Download v4.2.5-rc.13 (pre-release)](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.13) · [Release source](https://github.com/Time-IU/Eta/tree/v4.2.5-rc.13) · [Third-party notices](THIRD_PARTY.md)
+
+## Compared with upstream Eta v4.0.0
+
+The comparison baseline is [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0) (`26e98351`). These highlights reflect fork changes, Eta-por integrations, and some later upstream work; they are not an exhaustive diff or a claim of original authorship.
+
+| Area | Key differences in the fork |
+| --- | --- |
+| Rich chat replies | Native line, bar, and donut charts; offline Mermaid previews and fullscreen viewing; image grids; forms that fill the draft; editable documents with Markdown export; and enhanced syntax highlighting. See Rich Reply Samples in Settings. Forms do not send automatically, and plan cards are not execution receipts. |
+| Image cache | Remote images still require a tap on first load. Successfully loaded images are cached locally and can be shown without a new request after switching chats, scrolling back, or restarting while the cache is intact. Proxy settings are unchanged. |
+| Chat UI and context | COUI / Miuix customization, per-conversation drafts, gesture conflict handling for horizontally scrollable chat content, and refinements to context preparation and usage indicators. |
+| Local speech | Multi-engine offline recognition and model download, import, and management. Model weights are not bundled with the APK. |
+| Background canvas and tools | Changes to canvas handoff and how approval decisions are shown. Decision cards stay in the message stream; delivery is not shown as confirmed without a receipt. Tool management shows the current device's tools. |
+| On-device builds | Import and verify Android build components in the Linux environment, with official Gradle download and Android SDK setup guidance. GitHub credential sync reports PRoot and chroot separately. |
+
+**Verification**: Android 14 or later. This candidate passed a local offline Release build, 11 targeted regression tests, and APK signature verification. An in-place device upgrade and offline chat-switching test have not been performed on rc.13. GitHub Actions was not used to build it.
+
+[Local build guide](BUILD.md) · [Integration notes](docs/custom/eta-por-integration.md)
+
+---
 
 [![GitHub Stars](https://img.shields.io/github/stars/Mangi-11/Eta?logo=github&label=Stars&color=1677FF)](https://github.com/Mangi-11/Eta/stargazers)
 [![Total GitHub Releases downloads](https://img.shields.io/github/downloads/Mangi-11/Eta/total?logo=github&label=Downloads&color=1677FF)](https://github.com/Mangi-11/Eta/releases)
@@ -98,7 +117,7 @@ See [Device Support & Permissions](docs/ROOTLESS_SUPPORT.md) for full details.
 
 ## Getting Started
 
-1. Download and install the APK from [upstream Releases](https://github.com/Mangi-11/Eta/releases), then open **Model providers** to configure an API key (or sign in with Codex / Grok) and add a model.
+1. Download and install the APK from [fork Releases](https://github.com/Time-IU/Eta/releases), then open **Model providers** to configure an API key (or sign in with Codex / Grok) and add a model.
 2. Open **Permissions** to grant the permissions you need, and enable autostart and lock Eta in Recents in your system settings.
 3. *(Optional)* Open **Linux tool environment** to install a Linux distribution and common tools.
 4. *(Optional, for Root / LSPosed devices)* Grant Root access to Eta, activate the Eta module in LSPosed Manager, select the required scopes, and reboot your device.

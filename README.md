@@ -1,10 +1,29 @@
-# Eta
+# Eta · Time-IU 定制版
 
 **简体中文** | [English](README_EN.md)
 
-本仓库是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的 **Time-IU 非官方定制分支**，定制内容含 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的整合成果。当前合并工作区不是已发布或已实机验收的版本，下方保留上游能力说明供参考。
+本仓库是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的非官方定制分支，整合了 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的部分改动。定制版独立编号，不代表上游发布或背书。
 
-请按 [BUILD.md](BUILD.md) 在本机构建；本分支不以 GitHub Actions 或其他 CI 服务为构建目标。来源与许可边界见[第三方声明](THIRD_PARTY.md)及[定制整合说明](docs/custom/eta-por-integration.md)。
+[下载 v4.2.5-rc.13（预发布）](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.13) · [发布源码](https://github.com/Time-IU/Eta/tree/v4.2.5-rc.13) · [第三方声明](THIRD_PARTY.md)
+
+## 相比上游 Eta v4.0.0
+
+对照基准为 [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0)（`26e98351`）。以下是定制版的主要差异，包含本分支修改、Eta-por 整合及部分后续上游改动，并非全部为本分支原创，也不是完整差异清单。
+
+| 方面 | 定制版的主要变化 |
+| --- | --- |
+| 聊天富回复 | 原生折线图、柱状图和环形图；Mermaid 离线预览和全屏查看；图片网格；表单回填草稿；长文卡片编辑与 Markdown 导出；增强代码高亮。可在设置中打开「富格式样例」。表单回填不自动发送，计划卡不代表任务已执行。 |
+| 图片缓存 | 远程图片仍需手动首次加载；成功后写入本地缓存。缓存仍在时，切换会话、滚回消息或重启后可直接显示，无需重新请求图片。本次不改代理配置。 |
+| 聊天界面与上下文 | 延续 COUI / Miuix 定制外观；按会话保留输入草稿，调整聊天横滑与抽屉的手势冲突，细化上下文与缓存状态显示及长会话的上下文准备。 |
+| 本机语音 | 在上游语音能力之外，整合多引擎离线识别及模型下载、导入和管理；模型权重不随 APK 打包。 |
+| 后台画布与工具 | 调整后台画布接管和授权裁决的呈现，保留原消息流里的裁决记录；未收到回执时不显示为已送达。工具管理按当前设备展示。 |
+| 手机端构建 | Linux 工具环境支持导入和校验 Android 构建组件，提供 Gradle 官方下载与 Android SDK 安装指引；PRoot 与 chroot 分别处理 GitHub 凭据同步结果。 |
+
+**验证范围**：最低 Android 14。本候选版通过本机离线 Release 构建、11 项定向回归和 APK 签名校验；未做 rc.13 覆盖安装或真机断网切回会话验收。不使用 GitHub Actions 构建。
+
+[本机构建说明](BUILD.md) · [定制整合说明](docs/custom/eta-por-integration.md)
+
+---
 
 [![GitHub Stars](https://img.shields.io/github/stars/Mangi-11/Eta?logo=github&label=Stars&color=1677FF)](https://github.com/Mangi-11/Eta/stargazers)
 [![GitHub Releases 累计下载量](https://img.shields.io/github/downloads/Mangi-11/Eta/total?logo=github&label=Downloads&color=1677FF)](https://github.com/Mangi-11/Eta/releases)
@@ -98,7 +117,7 @@ Eta 对标手机厂商预装的一方系统助手，围绕 Android 系统服务�
 
 ## 快速开始
 
-1. 从[上游 Releases](https://github.com/Mangi-11/Eta/releases) 下载安装 APK，在「模型提供商」配置 API Key（或登录 Codex / Grok 订阅）并添加模型。
+1. 从[定制版 Releases](https://github.com/Time-IU/Eta/releases) 下载安装 APK，在「模型提供商」配置 API Key（或登录 Codex / Grok 订阅）并添加模型。
 2. 打开「权限健康」页面按需授予系统与工具权限，并在系统中为 Eta 开启自启动与后台锁定。
 3. （可选）进入「Linux 工具环境」安装发行版与常用工具。
 4. （可选，Root / LSPosed 设备）授予 Eta Root 权限，并在 LSPosed 管理器中激活 Eta 模块、勾选对应作用域后重启手机。

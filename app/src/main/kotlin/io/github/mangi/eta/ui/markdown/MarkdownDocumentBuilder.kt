@@ -160,7 +160,18 @@ private class BlockConverter(
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()), runs)
+        val text = body.toString()
+        // The streaming projection can append a synthetic closer beyond the original EOF.
+        val closer = node.child(MarkdownTokenTypes.CODE_FENCE_END)
+        val realCloser = closer != null && closer.startOffset < closer.endOffset && closer.endOffset <= originalSource.length
+        val chart = RichReplyCapabilities.readChart(language, realCloser, text)
+        return MarkdownCode(
+            node.startOffset, language, AnnotatedString(text), sourceRuns = runs, chart = chart,
+            hasRealCloser = realCloser,
+            form = if (realCloser && language == RichReplyCapabilities.formFence) parseMarkdownForm(text) else null,
+            taskPlan = if (realCloser && language == RichReplyCapabilities.taskFence) parseMarkdownTaskPlan(text) else null,
+            hasMermaidPreview = realCloser && language == RichReplyCapabilities.mermaidFence,
+        )
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {

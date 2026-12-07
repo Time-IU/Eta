@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_form_required_error">Please check this field.</string>
+    <string name="markdown_form_yes">Yes</string>
+    <string name="markdown_form_no">No</string>
+    <string name="markdown_form_select">Select an option</string>
+    <string name="markdown_form_clear">Clear selection</string>
+    <string name="markdown_form_step">Step %1$s</string>
+    <string name="markdown_form_required">This field is required.</string>
+    <string name="markdown_form_option_required">Choose at least one option.</string>
+    <string name="markdown_form_too_long">Use no more than %1$d characters.</string>
+    <string name="markdown_form_number_unit">Enter a number without the unit (%1$s).</string>
+    <string name="markdown_form_number">Enter a valid number.</string>
+    <string name="markdown_form_range">Value is outside the supported range.</string>
+    <string name="markdown_form_step_error">Use increments of %1$s from %2$s.</string>
+    <string name="markdown_form_option">Choose only from the listed options.</string>
+    <string name="markdown_form_toggle">Choose on or off.</string>
+</resources>

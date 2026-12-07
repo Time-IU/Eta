@@ -1,0 +1,22 @@
+<resources>
+    <string name="markdown_gallery_invalid">圖片網格資料無效</string>
+    <string name="markdown_gallery_image">圖片</string>
+    <string name="markdown_gallery_load">載入圖片</string>
+    <string name="markdown_gallery_unavailable">可信附件無法使用</string>
+    <string name="markdown_gallery_save">儲存</string>
+    <string name="markdown_gallery_share">分享</string>
+    <string name="markdown_doc_invalid">文件資料無效</string>
+    <string name="markdown_doc_export">匯出 Markdown</string>
+    <string name="markdown_doc_save">儲存本機副本</string>
+    <string name="markdown_doc_saved">已儲存本機副本</string>
+    <string name="markdown_doc_storage_failed">無法讀取或儲存本機副本</string>
+    <string name="markdown_doc_edit_invalid">請輸入標題，並將文件控制在大小限制內</string>
+    <string name="markdown_doc_preview">預覽</string>
+    <string name="markdown_doc_hide_preview">隱藏預覽</string>
+    <string name="markdown_doc_export_failed">無法匯出 Markdown</string>
+    <string name="markdown_gallery_loading">正在載入圖片…</string>
+    <string name="markdown_gallery_retry">圖片載入失敗，點按重試</string>
+    <string name="markdown_gallery_open_preview">查看大圖</string>
+    <string name="markdown_gallery_close_preview">關閉</string>
+    <string name="markdown_gallery_file_error">無法儲存或分享圖片。</string>
+</resources>

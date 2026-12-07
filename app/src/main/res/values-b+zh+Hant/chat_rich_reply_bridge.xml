@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_rich_reply_add_to_draft">填入草稿</string>
+    <string name="chat_rich_reply_task_plan_only">僅為計畫 · 暫無已核實進度</string>
+</resources>

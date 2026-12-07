@@ -153,7 +153,7 @@ internal object AgentModelClient {
             AgentToolResultPreviews()
         } else null
         val initialCapabilities = capabilitiesProvider()
-        val messages = AgentPromptBuilder.buildInitialMessages(
+        val prepared = AgentPromptBuilder.buildInitialMessages(
             requestConfig,
             prompt,
             images,
@@ -169,6 +169,7 @@ internal object AgentModelClient {
             localProfile = localProfile,
             extraSystemContext = extraSystemContext,
         )
+        val (messages, systemCount) = prepared
         if (rewriteReply) {
             messages.put(messages.length() - 1, AgentConversationCodec.userTextMessage(
                 "请只改写下面这条角色回复，保持已有事实与实际工具结果，以当前角色设定改善表达。" +
@@ -184,10 +185,6 @@ internal object AgentModelClient {
         }
         if (compactOnly) messages.remove(messages.length() - 1)
         val transcript = JSONArray()
-        // 旧 history 中的无效消息可能在组装时被跳过，系统边界不能由 history 条数倒推。
-        val systemCount = AgentPromptBuilder.buildSystemMessages(
-            requestConfig, skillContext, memoryContext, initialCapabilities.rootAvailable, roleplayContext, executionContext, extraSystemContext, initialCapabilities.virtualScreenEnabled, initialCapabilities.virtualScreenFallbackEnabled, customization, localProfile,
-        ).length()
         // MCP 工具只在 run 开始时压一次：每轮重复解析这 190KB JSON 纯属浪费。
         val remoteToolNames = (0 until additionalTools.length()).mapNotNull { index ->
             additionalTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
@@ -245,7 +242,7 @@ internal object AgentModelClient {
                 messages = messages,
                 systemCount = systemCount,
                 contextWindow = config.knownContextWindow,
-                reservedTokens = AgentHistoryTrimmer.estimateTokens(tools.toString()),
+                estimateReservedTokens = { AgentHistoryTrimmer.estimateTokens(tools.toString()) },
             )
         if (trimOutcome.omittedMessages > 0) {
             onEvent(AgentEvent.HistoryTrimmed(trimOutcome.omittedMessages, trimOutcome.omittedUserRounds))

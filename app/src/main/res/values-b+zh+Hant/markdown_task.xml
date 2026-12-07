@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_task_pending">待執行</string>
+    <string name="markdown_task_running">執行中</string>
+    <string name="markdown_task_done">已完成</string>
+    <string name="markdown_task_failed">失敗</string>
+    <string name="markdown_task_cancelled">已取消</string>
+</resources>

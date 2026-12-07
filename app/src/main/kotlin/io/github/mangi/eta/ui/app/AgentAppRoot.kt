@@ -69,6 +69,7 @@ import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.RichReplySamplesScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
@@ -643,13 +644,18 @@ fun AgentAppRoot(
                             io.github.mangi.eta.ui.components.LocalConversationSearch provides conversationSearch,
                             io.github.mangi.eta.ui.components.LocalConversationSearchPaging provides conversationSearchPaging,
                         ) {
+                        val composerOwner = agentState.conversationPaneState.selectedConversationId
+                        val composerSession = agentState.chatDraftSession()
                         AgentHomeScreen(
                             isPaused = agentState.runPaused,
                             state = agentState.homeState,
-                            draftSession = agentState.chatDraftSession(),
+                            draftSession = composerSession,
+                            onRichReplyDraft = if (composerOwner == null) null else { text ->
+                                agentState.appendRichReplyDraft(composerOwner, composerSession, text)
+                            },
                             modelPickerState = agentState.modelPickerState,
                             isBranching = agentState.isBranchingCurrentConversation,
-                            conversationKey = agentState.conversationPaneState.selectedConversationId,
+                            conversationKey = composerOwner,
                             topInset = shellPadding.calculateTopPadding(),
                             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
                             commands = agentState.agentCommands,
@@ -1202,6 +1208,9 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.AppearanceSettings> {
                         AppearanceSettingsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.RichReplySamples> {
+                        RichReplySamplesScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.DataBackup> {
                         DataBackupScreen(

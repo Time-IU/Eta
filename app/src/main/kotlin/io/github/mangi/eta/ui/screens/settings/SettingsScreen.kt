@@ -830,6 +830,12 @@ private fun SettingsPageContent(
                     )
                     CouiIconDivider()
                     CouiPreference(
+                        title = stringResource(R.string.rich_reply_samples_title),
+                        icon = { CleanupIconTile(Icons.Rounded.Code, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.RichReplySamples) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
                         title = stringResource(R.string.speech_settings_title),
                         icon = { CleanupIconTile(Icons.Rounded.Mic, SettingsIconColors.Blue) },
                         onClick = { onNavigate(AppRoute.SpeechSettings) },
@@ -1179,6 +1185,11 @@ private fun SettingsPageContent(
                             title = stringResource(R.string.appearance_title),
                             startAction = { SettingsIcon(Icons.Rounded.Palette) },
                             onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.rich_reply_samples_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Code) },
+                            onClick = { onNavigate(AppRoute.RichReplySamples) },
                         )
                         ArrowPreference(
                             title = stringResource(R.string.speech_settings_title),

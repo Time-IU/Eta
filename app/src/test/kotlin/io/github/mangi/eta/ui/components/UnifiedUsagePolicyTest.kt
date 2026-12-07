@@ -65,6 +65,20 @@ class UnifiedUsagePolicyTest {
         assertNull(current.getValue(UnifiedUsageMetric.TOOLS).value)
         assertNull(current.getValue(UnifiedUsageMetric.MESSAGES).value)
     }
+    @Test fun contextDiagnosticsKeepRequestTurnWindowAndThresholdDistinct() {
+        val current = rows(AgentContextUsageUi(64_946, 1_000_000,
+            latestUsage = TokenUsageUi(contextTokens = null, inputTokens = 125_247)), UnifiedUsageScope.CURRENT)
+        assertEquals("64946 tok", current.getValue(UnifiedUsageMetric.CONTEXT_USED).value)
+        assertEquals("1000000 tok", current.getValue(UnifiedUsageMetric.CONTEXT_LIMIT).value)
+        assertEquals("—", current.getValue(UnifiedUsageMetric.REQUEST_CONTEXT).value ?: "—")
+        assertEquals("125247 tok", current.getValue(UnifiedUsageMetric.TURN_INPUT).value)
+        assertEquals("850000 tok", current.getValue(UnifiedUsageMetric.COMPACTION_THRESHOLD).value)
+        val unknown = rows(AgentContextUsageUi(null, null), UnifiedUsageScope.CURRENT)
+        assertNull(unknown.getValue(UnifiedUsageMetric.REQUEST_CONTEXT).value)
+        assertNull(unknown.getValue(UnifiedUsageMetric.TURN_INPUT).value)
+        assertNull(unknown.getValue(UnifiedUsageMetric.COMPACTION_THRESHOLD).value)
+    }
+
     @Test fun contextOverflowRatioDoesNotClampToOneHundred() {
         val current = rows(AgentContextUsageUi(1200, 1000), UnifiedUsageScope.CURRENT)
         assertEquals("120.0%", current.getValue(UnifiedUsageMetric.CONTEXT_RATIO).value)

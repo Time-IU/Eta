@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_chart_line">折线图</string>
+    <string name="markdown_chart_bar">柱状图</string>
+    <string name="markdown_chart_donut">环形图</string>
+    <string name="markdown_chart_show_data">显示数据表</string>
+    <string name="markdown_chart_show_chart">显示图表</string>
+    <string name="markdown_chart_label">标签</string>
+    <string name="markdown_chart_value">数值</string>
+    <string name="markdown_chart_value_with_unit">数值（%1$s）</string>
+    <string name="markdown_chart_scrub">长按后拖动可查看数据点。</string>
+    <string name="markdown_chart_readout">%1$s：%2$s</string>
+    <string name="markdown_chart_show_source">查看源码</string>
+    <string name="markdown_chart_hide_source">收起源码</string>
+    <string name="markdown_chart_source_search_match">图表源码有匹配项 · 查看源码</string>
+    <string name="markdown_chart_source_reading">正在播报图表源码 · 查看源码</string>
+</resources>

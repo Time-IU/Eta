@@ -155,6 +155,8 @@ class AgentRuntimeWireTest {
             AgentEvent.ContextCompaction("manual", "started"),
             AgentEvent.ContextCompaction("automatic", "completed", tokensBefore = 765_000),
             AgentEvent.ContextCompaction("legacy", "completed", tokensBefore = 9_000, tokensAfter = 2_000),
+            AgentEvent.ContextCompaction("measured", AgentEvent.ContextCompaction.PHASE_MEASURED,
+                tokensBefore = 850_000, tokensAfter = 210_000, reasonCode = "auto_threshold_85_percent"),
             AgentEvent.ContextCompaction(
                 operationId = "rich",
                 phase = "completed",

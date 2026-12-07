@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_form_required_error">請檢查此項。</string>
+    <string name="markdown_form_yes">是</string>
+    <string name="markdown_form_no">否</string>
+    <string name="markdown_form_select">請選擇</string>
+    <string name="markdown_form_clear">清除選擇</string>
+    <string name="markdown_form_step">步長 %1$s</string>
+    <string name="markdown_form_required">此項必填。</string>
+    <string name="markdown_form_option_required">請至少選擇一項。</string>
+    <string name="markdown_form_too_long">最多輸入 %1$d 個字元。</string>
+    <string name="markdown_form_number_unit">請輸入數字，不需輸入單位（%1$s）。</string>
+    <string name="markdown_form_number">請輸入有效數字。</string>
+    <string name="markdown_form_range">數值超出允許範圍。</string>
+    <string name="markdown_form_step_error">請從 %2$s 起按 %1$s 的步長輸入。</string>
+    <string name="markdown_form_option">請從列出的選項中選擇。</string>
+    <string name="markdown_form_toggle">請選擇開啟或關閉。</string>
+</resources>

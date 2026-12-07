@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_reply_samples_title">Rich reply samples</string>
+    <string name="rich_reply_samples_intro">Fixed demo data. Works offline without a model or chat. Form results stay on this page; document edits are temporary unless you explicitly export. Test chat menus and drawers separately in a real reply.</string>
+    <string name="rich_reply_samples_images_failed">Sample images could not be prepared. Other examples are still available.</string>
+    <string name="rich_reply_samples_draft">Sample form result · not sent</string>
+</resources>

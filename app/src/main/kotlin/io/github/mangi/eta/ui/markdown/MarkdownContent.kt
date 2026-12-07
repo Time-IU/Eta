@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.markdown
 
+import androidx.compose.ui.semantics.Role
 import io.github.mangi.eta.ui.components.ChatBodySearchHit
 import io.github.mangi.eta.ui.components.rememberChatSearchTextBinding
 import io.github.mangi.eta.ui.components.withChatSearchHighlight
@@ -80,7 +81,6 @@ import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -257,11 +257,18 @@ private fun MarkdownText(
     maxInlineMathWidth: Dp? = null,
 ) {
     val sentence = rememberMessageSentenceBinding()
-    val speechText = if (scope.highlight == null || block.text.isEmpty()) block.text else {
-        val start = (scope.highlight.first - block.offset).coerceIn(0, block.text.length)
-        val end = (scope.highlight.last + 1 - block.offset).coerceIn(start, block.text.length)
-        if (start >= end) block.text else AnnotatedString.Builder(block.text).apply {
-            addStyle(SpanStyle(background = MiuixTheme.colorScheme.primary.copy(alpha = 0.18f)), start, end)
+    val baseText = if (block is MarkdownCode) rememberMarkdownCodeHighlight(block, scope.style.isDark) else block.text
+    val speechText = if (scope.highlight == null || baseText.isEmpty()) baseText else {
+        val ranges = if (block is MarkdownCode) {
+            block.sourceRuns.projectSearchRange(scope.highlight, baseText.length)
+        } else {
+            val start = (scope.highlight.first - block.offset).coerceIn(0, baseText.length)
+            val end = (scope.highlight.last + 1 - block.offset).coerceIn(start, baseText.length)
+            if (start < end) listOf(start until end) else emptyList()
+        }
+        val color = MiuixTheme.colorScheme.primary.copy(alpha = 0.18f)
+        if (ranges.isEmpty()) baseText else AnnotatedString.Builder(baseText).apply {
+            ranges.forEach { addStyle(SpanStyle(background = color), it.first, it.last + 1) }
         }.toAnnotatedString()
     }
     val searchHit = scope.searchHit
@@ -322,6 +329,63 @@ private fun MarkdownText(
 
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
+    if (scope.searchHit == null && scope.highlight == null) {
+        if (RenderMarkdownGalleryDocChatFence(block, block.hasRealCloser)) return
+        val form = block.form
+        if (form != null && RenderChatMarkdownForm(form, scope.style)) return
+        val plan = block.taskPlan
+        if (plan != null && RenderChatMarkdownTaskPlan(plan, scope.style)) return
+    }
+    val chart = block.chart
+    if (chart != null) {
+        val search = scope.searchHit
+        val searchMatch = search != null && block.sourceRuns.projectSearchRange(search.sourceRange, block.text.length).isNotEmpty()
+        val speechMatch = scope.highlight?.let { block.sourceRuns.projectSearchRange(it, block.text.length).isNotEmpty() } == true
+        // A chart search hit is meaningful only in its source payload. Expand it before
+        // registering the text binding so the first visible chart label cannot consume
+        // the reveal's one-shot line-location claim.
+        var showSource by remember(block.offset, block.text.text, search?.reveal?.jump?.token) {
+            mutableStateOf(searchMatch)
+        }
+        MarkdownChartBlock(
+            chart = chart,
+            style = scope.style,
+            copyButton = { CopyButton(text = block.text.text, tint = scope.style.secondaryColor) },
+            sourceControls = {
+                val binding = rememberChatSearchTextBinding(null, null)
+                val label = stringResource(when {
+                    showSource -> R.string.markdown_chart_hide_source
+                    searchMatch -> R.string.markdown_chart_source_search_match
+                    speechMatch -> R.string.markdown_chart_source_reading
+                    else -> R.string.markdown_chart_show_source
+                })
+                Text(
+                    text = label,
+                    modifier = Modifier.then(binding.modifier)
+                        .clickable(role = Role.Button) { showSource = !showSource }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 12.dp),
+                    style = scope.style.table,
+                    color = MiuixTheme.colorScheme.primary,
+                    onTextLayout = binding.onTextLayout,
+                )
+                if (showSource) MarkdownPlainCodeBlock(block, scope)
+            },
+        )
+    } else {
+        if (block.hasMermaidPreview) {
+            MarkdownMermaidPreview(block.text.text, scope.style.secondaryColor) { actions ->
+                MarkdownPlainCodeBlock(block, scope, headerActions = actions)
+            }
+        } else MarkdownPlainCodeBlock(block, scope)
+    }
+}
+
+@Composable
+private fun MarkdownPlainCodeBlock(
+    block: MarkdownCode,
+    scope: MarkdownRenderScope,
+    headerActions: (@Composable () -> Unit)? = null,
+) {
     val style = scope.style
     Column(
         modifier = Modifier
@@ -351,7 +415,8 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 modifier = Modifier.weight(1f).then(languageHit.modifier),
                 onTextLayout = languageHit.onTextLayout,
             )
-            CopyButton(text = block.text.text, tint = style.secondaryColor)
+            headerActions?.invoke()
+            CopyButton(text = block.text.text, tint = style.secondaryColor, touchSize = if (headerActions == null) 32.dp else 48.dp)
         }
         Box(
             modifier = Modifier
@@ -372,7 +437,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
 }
 
 @Composable
-private fun CopyButton(text: String, tint: Color) {
+private fun CopyButton(text: String, tint: Color, touchSize: androidx.compose.ui.unit.Dp = 32.dp) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -382,22 +447,18 @@ private fun CopyButton(text: String, tint: Color) {
             copied = false
         }
     }
-    IconButton(
+    MarkdownHeaderAction(
+        glyph = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+        label = stringResource(R.string.copy_code),
+        iconDescription = stringResource(if (copied) R.string.copy_copied else R.string.copy_code),
+        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+        touchSize = touchSize,
         onClick = {
             @Suppress("DEPRECATION")
             clipboard.setText(AnnotatedString(text))
             copied = true
         },
-        minWidth = 32.dp,
-        minHeight = 32.dp,
-    ) {
-        Icon(
-            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-            contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.copy_code),
-            modifier = Modifier.size(14.dp),
-            tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-        )
-    }
+    )
 }
 
 // ── 引用与提示 ──────────────────────────────────────────────────────────

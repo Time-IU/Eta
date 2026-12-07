@@ -90,4 +90,8 @@
    <string name="unified_usage_subagent_hit">累計子智慧體快取命中率</string>
    <string name="unified_usage_non_incremental_miss">非增量未命中</string>
    <string name="unified_usage_compaction_repay">壓縮後快取重建 token</string>
+
+  <string name="unified_usage_context_request">最近有回報的請求用量</string>
+  <string name="unified_usage_turn_input">本輪已回報輸入合計</string>
+  <string name="unified_usage_compaction_threshold">自動壓縮閾值（85%）</string>
 </resources>

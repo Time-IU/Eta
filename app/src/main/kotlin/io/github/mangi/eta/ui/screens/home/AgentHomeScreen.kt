@@ -22,6 +22,7 @@ import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
+import io.github.mangi.eta.ui.markdown.LocalChatRichReplyDraft
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
@@ -57,6 +58,7 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
+    onRichReplyDraft: ((String) -> Unit)? = null,
 ) {
     LaunchedEffect(conversationKey) {
         AgentConfirmGuard.bindConversation(conversationKey.orEmpty())
@@ -77,6 +79,7 @@ internal fun AgentHomeScreen(
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
+                LocalChatRichReplyDraft provides onRichReplyDraft.takeUnless { state.messageEdit != null || isBranching || isDrawerOpen },
             ) {
                 AgentChatBody(
                     messages = state.messages,

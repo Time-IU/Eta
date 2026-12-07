@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.components.chat
 
 import io.github.mangi.eta.ui.components.rememberChatBodySearchHit
+import io.github.mangi.eta.ui.markdown.ChartGestureOwnership
+import io.github.mangi.eta.ui.markdown.LocalChartGestureOwnership
 import io.github.mangi.eta.ui.components.rememberChatSearchTextBinding
 import io.github.mangi.eta.ui.components.withChatSearchHighlight
 import io.github.mangi.eta.data.model.AppearanceUiStyle
@@ -62,6 +64,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +111,8 @@ import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.components.LocalSpeechPlaybackProgress
+import io.github.mangi.eta.ui.markdown.LocalCompletedChatRichReply
+import io.github.mangi.eta.ui.markdown.MarkdownGalleryDocChatHost
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
@@ -300,6 +305,7 @@ internal fun ChatMessageItem(
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
+    conversationKey: String? = null,
 ) {
     when (message) {
         is UserMessageUi -> CustomMessageActionsHost(
@@ -335,6 +341,7 @@ internal fun ChatMessageItem(
             AgentMessageBlock(
                 message = message,
                 allowSpeech = true,
+                conversationKey = conversationKey,
                 assistantOverlay = assistantOverlay,
                 retainedStreamingState = retainedStreamingState,
                 showCopyAction = showCopyAction,
@@ -878,6 +885,7 @@ private fun ContextCompactionMarker(
 private fun AgentMessageBlock(
     message: AgentMessageUi,
     allowSpeech: Boolean = false,
+    conversationKey: String? = null,
     assistantOverlay: Boolean = false,
     retainedStreamingState: StreamingMarkdownState?,
     showCopyAction: Boolean,
@@ -901,6 +909,7 @@ private fun AgentMessageBlock(
     val speechProgress = LocalSpeechPlaybackProgress.current.value
     val speechHighlight = speechProgress.highlight.takeIf { speechProgress.messageId == message.id }
     val searchHit = rememberChatBodySearchHit(message.id, message.content)
+    val chartGestureOwnership = remember(message.id) { ChartGestureOwnership() }
     var copied by remember(message.id) { mutableStateOf(false) }
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
@@ -931,185 +940,199 @@ private fun AgentMessageBlock(
         }
     }
 
-    Column(
-        modifier = modifier
-            .then(if (onLongClick != null && !selectionMode && messageActionsEnabled && !message.isStreaming) {
-                Modifier.combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                    onLongClick = onLongClick,
-                )
-            } else Modifier)
-            .fillMaxWidth()
-            .padding(
-                start = if (assistantOverlay) 16.dp else 20.dp,
-                end = if (assistantOverlay) 16.dp else 20.dp,
-                top = 4.dp,
-                bottom = 6.dp,
-            ),
-    ) {
-        when {
-            message.content.isBlank() && message.isStreaming -> {
-                AITypingIndicator(
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            streamingState != null && !revealComplete -> {
-                StreamingMarkdown(
-                    state = streamingState,
-                    content = message.content,
-                    isStreaming = message.isStreaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { streamingRevealComplete = it },
-                    searchHit = searchHit,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            message.renderMarkdown -> {
-                CustomMessageSelection(selectionMode, onCopiedSelection) {
-                    StaticMarkdown(
+    CompositionLocalProvider(LocalChartGestureOwnership provides chartGestureOwnership) {
+        Column(
+            modifier = modifier
+                .then(if (onLongClick != null && !selectionMode && messageActionsEnabled && !message.isStreaming) {
+                    Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = { if (!chartGestureOwnership.pointerSequenceOwned) onLongClick() },
+                    )
+                } else Modifier)
+                .fillMaxWidth()
+                .padding(
+                    start = if (assistantOverlay) 16.dp else 20.dp,
+                    end = if (assistantOverlay) 16.dp else 20.dp,
+                    top = 4.dp,
+                    bottom = 6.dp,
+                ),
+        ) {
+            when {
+                message.content.isBlank() && message.isStreaming -> {
+                    AITypingIndicator(
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                streamingState != null && !revealComplete -> {
+                    StreamingMarkdown(
+                        state = streamingState,
                         content = message.content,
+                        isStreaming = message.isStreaming,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
-                        highlight = speechHighlight,
+                        onRevealCompleteChange = { streamingRevealComplete = it },
                         searchHit = searchHit,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            message.content.isNotBlank() -> {
-                CustomMessageSelection(selectionMode, onCopiedSelection) {
-                    val sentence = rememberMessageSentenceBinding()
-                    val binding = rememberChatSearchTextBinding(searchHit?.reveal, searchHit?.sourceRange?.first)
-                    Text(
-                        text = remember(message.content, searchHit) {
-                            AnnotatedString(message.content).withChatSearchHighlight(listOfNotNull(searchHit?.sourceRange))
-                        },
-                        modifier = sentence.modifier.then(binding.modifier),
-                        onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
-                        style = MiuixTheme.textStyles.body1.copy(
-                            lineHeight = 25.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                message.renderMarkdown -> {
+                    CustomMessageSelection(selectionMode, onCopiedSelection) {
+                        val richHostKey = conversationKey?.takeIf {
+                            it.isNotBlank() && revealComplete && !message.isStreaming && !assistantOverlay && !selectionMode
+                        }
+                        val answer: @Composable () -> Unit = {
+                            StaticMarkdown(
+                                content = message.content,
+                                tone = MarkdownTone.Answer,
+                                parsed = completedDocument,
+                                highlight = speechHighlight,
+                                searchHit = searchHit,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (richHostKey == null) {
+                            answer()
+                        } else {
+                            CompositionLocalProvider(LocalCompletedChatRichReply provides true) {
+                                MarkdownGalleryDocChatHost(richHostKey, message.id, message.selectedCandidate) { answer() }
+                            }
+                        }
+                    }
+                }
+                message.content.isNotBlank() -> {
+                    CustomMessageSelection(selectionMode, onCopiedSelection) {
+                        val sentence = rememberMessageSentenceBinding()
+                        val binding = rememberChatSearchTextBinding(searchHit?.reveal, searchHit?.sourceRange?.first)
+                        Text(
+                            text = remember(message.content, searchHit) {
+                                AnnotatedString(message.content).withChatSearchHighlight(listOfNotNull(searchHit?.sourceRange))
+                            },
+                            modifier = sentence.modifier.then(binding.modifier),
+                            onTextLayout = { sentence.onTextLayout(it); binding.onTextLayout(it) },
+                            style = MiuixTheme.textStyles.body1.copy(
+                                lineHeight = 25.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
-        }
 
-        AnimatedVisibility(
-            visible = !message.isStreaming &&
-                message.sources.isNotEmpty() &&
-                revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
-        ) {
-            MessageSourcesPill(
-                messageId = message.id,
-                sources = message.sources,
-                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-            )
-        }
-        // Only the runtime opt-in populates this ephemeral field; never interpret message text as HTML.
-        message.searchSuggestionsHtml.forEach { html ->
-            SearchSuggestionsView(html = html, modifier = Modifier.padding(top = 8.dp))
-        }
+            AnimatedVisibility(
+                visible = !message.isStreaming &&
+                    message.sources.isNotEmpty() &&
+                    revealComplete,
+                enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
+            ) {
+                MessageSourcesPill(
+                    messageId = message.id,
+                    sources = message.sources,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                )
+            }
+            // Only the runtime opt-in populates this ephemeral field; never interpret message text as HTML.
+            message.searchSuggestionsHtml.forEach { html ->
+                SearchSuggestionsView(html = html, modifier = Modifier.padding(top = 8.dp))
+            }
 
-        // 回答显现完成后才出现操作行；淡入展开避免贴底滚动时整页突然跳动一行高度。
-        AnimatedVisibility(
-            visible = showCopyAction &&
-                !message.isStreaming &&
-                message.content.isNotBlank() &&
-                revealComplete,
-            enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 抵消首个按钮的内部水平留白，使图标与上方正文及工作过程图标共用左侧中心线。
-                    .offset(x = -AnswerActionCenterOffset)
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            // 回答显现完成后才出现操作行；淡入展开避免贴底滚动时整页突然跳动一行高度。
+            AnimatedVisibility(
+                visible = showCopyAction &&
+                    !message.isStreaming &&
+                    message.content.isNotBlank() &&
+                    revealComplete,
+                enter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top),
             ) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false).chatHorizontalScroll(rememberScrollState()),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 抵消首个按钮的内部水平留白，使图标与上方正文及工作过程图标共用左侧中心线。
+                        .offset(x = -AnswerActionCenterOffset)
+                        .padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    AnswerActionButton(
-                        icon = if (copied) ChatActionIcons.Check else ChatActionIcons.Copy,
-                        contentDescription = stringResource(
-                            if (copied) R.string.copy_copied else R.string.copy_answer,
-                        ),
-                        onClick = {
-                            @Suppress("DEPRECATION")
-                            clipboardManager.setText(AnnotatedString(message.content))
-                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                            copied = true
-                        },
-                        tint = if (copied) MiuixTheme.colorScheme.primary else null,
-                    )
-                    if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false).chatHorizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        AnswerActionButton(
+                            icon = if (copied) ChatActionIcons.Check else ChatActionIcons.Copy,
+                            contentDescription = stringResource(
+                                if (copied) R.string.copy_copied else R.string.copy_answer,
+                            ),
+                            onClick = {
+                                @Suppress("DEPRECATION")
+                                clipboardManager.setText(AnnotatedString(message.content))
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                copied = true
+                            },
+                            tint = if (copied) MiuixTheme.colorScheme.primary else null,
+                        )
+                        if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                        if (showMessageActions) {
+                            if (message.characterEditable) {
+                                TooltipBox(
+                                    text = stringResource(R.string.chat_edit_character_reply),
+                                    enabled = messageActionsEnabled,
+                                ) {
+                                    AnswerActionButton(
+                                        icon = ChatActionIcons.Edit,
+                                        contentDescription = stringResource(R.string.chat_edit_character_reply),
+                                        onClick = onEdit,
+                                        enabled = messageActionsEnabled,
+                                    )
+                                }
+                            }
+                            TooltipBox(text = stringResource(R.string.ui_regenerate_2e1905), enabled = messageActionsEnabled) {
+                                AnswerActionButton(
+                                    icon = ChatActionIcons.Refresh,
+                                    contentDescription = stringResource(R.string.ui_regenerate_reply_84a7d9),
+                                    onClick = onRegenerate,
+                                    enabled = messageActionsEnabled,
+                                )
+                            }
+                            TooltipBox(text = stringResource(R.string.ui_delete_3755f5), enabled = messageActionsEnabled) {
+                                AnswerActionButton(
+                                    icon = ChatActionIcons.Trash,
+                                    contentDescription = stringResource(R.string.ui_delete_this_conversation_3f351b),
+                                    onClick = onDelete,
+                                    enabled = messageActionsEnabled,
+                                )
+                            }
+                            if (showBranchAction && LocalCustomMessageActionSlots.current == null) {
+                                TooltipBox(text = stringResource(R.string.conversation_branch)) {
+                                    AnswerActionButton(
+                                        icon = ChatActionIcons.Branch,
+                                        contentDescription = stringResource(R.string.conversation_branch),
+                                        onClick = onBranch,
+                                        enabled = messageActionsEnabled,
+                                    )
+                                }
+                            }
+                            LocalCustomMessageActionSlots.current?.invoke()
+                        }
+                    }
                     if (showMessageActions) {
-                        if (message.characterEditable) {
-                            TooltipBox(
-                                text = stringResource(R.string.chat_edit_character_reply),
-                                enabled = messageActionsEnabled,
-                            ) {
-                                AnswerActionButton(
-                                    icon = ChatActionIcons.Edit,
-                                    contentDescription = stringResource(R.string.chat_edit_character_reply),
-                                    onClick = onEdit,
-                                    enabled = messageActionsEnabled,
-                                )
-                            }
-                        }
-                        TooltipBox(text = stringResource(R.string.ui_regenerate_2e1905), enabled = messageActionsEnabled) {
-                            AnswerActionButton(
-                                icon = ChatActionIcons.Refresh,
-                                contentDescription = stringResource(R.string.ui_regenerate_reply_84a7d9),
-                                onClick = onRegenerate,
-                                enabled = messageActionsEnabled,
+                        if (!assistantOverlay && message.usage != null && message.usage.hasPerformanceStats) {
+                            TurnStatsPill(
+                                usage = message.usage,
+                                modifier = Modifier.padding(start = 4.dp),
                             )
                         }
-                        TooltipBox(text = stringResource(R.string.ui_delete_3755f5), enabled = messageActionsEnabled) {
-                            AnswerActionButton(
-                                icon = ChatActionIcons.Trash,
-                                contentDescription = stringResource(R.string.ui_delete_this_conversation_3f351b),
-                                onClick = onDelete,
+                        if (message.characterEditable && message.candidateCount > 1) {
+                            CandidateSwitcher(
+                                selected = message.selectedCandidate,
+                                count = message.candidateCount,
                                 enabled = messageActionsEnabled,
+                                onSelect = onSelectCandidate,
                             )
                         }
-                        if (showBranchAction && LocalCustomMessageActionSlots.current == null) {
-                            TooltipBox(text = stringResource(R.string.conversation_branch)) {
-                                AnswerActionButton(
-                                    icon = ChatActionIcons.Branch,
-                                    contentDescription = stringResource(R.string.conversation_branch),
-                                    onClick = onBranch,
-                                    enabled = messageActionsEnabled,
-                                )
-                            }
-                        }
-                        LocalCustomMessageActionSlots.current?.invoke()
-                    }
-                }
-                if (showMessageActions) {
-                    if (!assistantOverlay && message.usage != null && message.usage.hasPerformanceStats) {
-                        TurnStatsPill(
-                            usage = message.usage,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
-                    if (message.characterEditable && message.candidateCount > 1) {
-                        CandidateSwitcher(
-                            selected = message.selectedCandidate,
-                            count = message.candidateCount,
-                            enabled = messageActionsEnabled,
-                            onSelect = onSelectCandidate,
-                        )
                     }
                 }
             }

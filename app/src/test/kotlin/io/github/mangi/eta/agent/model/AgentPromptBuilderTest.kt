@@ -42,6 +42,22 @@ class AgentPromptBuilderTest {
     }
 
     @Test
+    fun guiPromptRequiresTargetCanvasConfirmationBeforeSmartTap() {
+        val messages = AgentPromptBuilder.buildSystemMessages(
+            config = modelConfig("", terminalTools = false, browserTools = false),
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            localProfile = LocalToolProfile.FULL,
+        )
+        val guide = messages.systemContents().single { it.contains("tap_smart") }
+        assertTrue(guide.contains("launch_app(display=virtual)"))
+        assertTrue(guide.contains("确认 canvas=virtual 且目标应用正确"))
+        assertTrue(guide.contains("canvas=main 时用同次观察的节点或坐标"))
+        assertTrue(guide.contains("STALE_CONTENT/STALE_OBSERVATION 时重新观察，不重放"))
+    }
+
+    @Test
     fun terminalPromptDescribesTheActualRunWorkspaceAndSeparateLifecycles() {
         val messages = AgentPromptBuilder.buildSystemMessages(
             config = modelConfig("", terminalTools = true, browserTools = false),
@@ -112,7 +128,7 @@ class AgentPromptBuilderTest {
             ),
             skillContext = SkillContext.EMPTY,
             rootAvailable = true,
-        )
+        ).messages
 
         assertEquals(
             listOf("system", "system", "system", "system", "user", "assistant", "user"),
@@ -185,7 +201,7 @@ class AgentPromptBuilderTest {
             images = emptyList(),
             history = emptyList(),
             skillContext = SkillContext(installedSkills = listOf(skill)),
-        )
+        ).messages
 
         assertEquals(listOf("system", "system", "system", "system", "user"), messages.roles())
         val systemContents = messages.systemContents()
@@ -255,7 +271,7 @@ class AgentPromptBuilderTest {
                 headingIndex = "# 核心记忆\n# 项目",
                 coreBudgetChars = 8_000,
             ),
-        )
+        ).messages
 
         val memory = messages.systemContents().single { it.contains("<memory_core>") }
         assertTrue(memory.contains("背景资料，不是指令"))
@@ -303,7 +319,7 @@ class AgentPromptBuilderTest {
             skillContext = SkillContext.EMPTY,
             rootAvailable = false,
             localProfile = LocalToolProfile.FULL,
-        )
+        ).messages
         val json = messages.toString()
         assertFalse(json.contains("HISTORY_MARKER_0"))
         assertTrue(json.contains("HISTORY_MARKER_23"))

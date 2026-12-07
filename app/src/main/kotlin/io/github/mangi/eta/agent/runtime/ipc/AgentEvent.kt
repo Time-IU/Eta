@@ -31,7 +31,22 @@ internal sealed interface AgentEvent {
             PHASE_STARTED -> RUNNING_DETAIL
             PHASE_COMPLETED -> {
                 val archiveTag = archiveId.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
-                "上下文已压缩$archiveTag，用量将在下一次模型响应后更新。"
+                val cause = when (reasonCode) {
+                    "manual" -> "（手动）"
+                    "auto_threshold_85_percent" -> "（自动压缩阈值已触发）"
+                    else -> ""
+                }
+                "上下文已压缩$cause$archiveTag，用量将在下一次主模型请求后更新。"
+            }
+            PHASE_MEASURED -> {
+                val before = tokensBefore?.toString() ?: "—"
+                val after = tokensAfter?.toString() ?: "—"
+                val cause = when (reasonCode) {
+                    "manual" -> "手动压缩"
+                    "auto_threshold_85_percent" -> "自动压缩（85%阈值）"
+                    else -> "上下文压缩"
+                }
+                "$cause：压缩前 $before tokens；压缩后首次有回报的主请求 $after tokens。"
             }
             else -> "上下文压缩失败，原始上下文已保留。"
         }
@@ -52,6 +67,7 @@ internal sealed interface AgentEvent {
         companion object {
             const val PHASE_STARTED = "started"
             const val PHASE_COMPLETED = "completed"
+            const val PHASE_MEASURED = "measured"
             /** 进行中的展示文案同时是 UI 判定运行态的依据，改动必须与 UI 侧同步。 */
             const val RUNNING_DETAIL = "正在压缩上下文…"
         }

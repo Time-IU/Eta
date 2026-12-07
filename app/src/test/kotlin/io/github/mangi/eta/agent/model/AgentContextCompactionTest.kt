@@ -107,7 +107,11 @@ class AgentContextCompactionTest {
         assertTrue(snapshot.messages.any { it.contextSummary })
         assertEquals("最新请求必须保留", snapshot.messages.last().content)
         assertEquals(9, snapshot.consumedUserTurns)
-        assertTrue(events.filterIsInstance<AgentEvent.ContextCompaction>().any { it.phase == "completed" })
+        val compactionEvents = events.filterIsInstance<AgentEvent.ContextCompaction>()
+        assertTrue(compactionEvents.any { it.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED &&
+            it.reasonCode == "auto_threshold_85_percent" })
+        assertTrue(compactionEvents.any { it.phase == AgentEvent.ContextCompaction.PHASE_MEASURED &&
+            it.tokensAfter == 45_000 && it.reasonCode == "auto_threshold_85_percent" })
         assertTrue(snapshots.all { AgentContextSnapshot.decode(it.encode()) == it })
     }
 

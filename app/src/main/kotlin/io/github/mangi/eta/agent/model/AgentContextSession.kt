@@ -34,11 +34,33 @@ internal class AgentContextSession(
         message.optInt("_eta_compacted_users") + if (message.optString("role") == "user") 1 else 0
     }
     private var committedSnapshot: AgentContextSnapshot? = null
+    private data class PendingCompactionMeasurement(
+        val operationId: String,
+        val tokensBefore: Int?,
+        val reasonCode: String,
+        val usage: io.github.mangi.eta.agent.runtime.AgentTokenUsage?,
+        val archiveId: String,
+    )
+    private var pendingCompactionMeasurement: PendingCompactionMeasurement? = null
 
     fun snapshot(): AgentContextSnapshot? = committedSnapshot
 
     fun observeInputTokens(tokens: Int?) {
         inputTokens = tokens?.takeIf { it >= 0 }
+        val measured = inputTokens
+        val pending = pendingCompactionMeasurement
+        if (measured != null && pending != null) {
+            pendingCompactionMeasurement = null
+            onEvent(AgentEvent.ContextCompaction(
+                operationId = pending.operationId,
+                phase = AgentEvent.ContextCompaction.PHASE_MEASURED,
+                tokensBefore = pending.tokensBefore,
+                tokensAfter = measured,
+                reasonCode = pending.reasonCode,
+                usage = pending.usage,
+                archiveId = pending.archiveId,
+            ))
+        }
     }
 
     fun userAppended() {
@@ -68,6 +90,12 @@ internal class AgentContextSession(
 
     fun compact(force: Boolean = false, final: Boolean = false) {
         val before = inputTokens
+        val reason = when {
+            force -> REASON_MANUAL
+            config.autoCompactionEnabled && contextWindow != null && before != null &&
+                before >= contextWindow * TRIGGER_RATIO -> REASON_AUTO_THRESHOLD
+            else -> ""
+        }
         if (SignedToolContext.hasPendingResponse(messages)) {
             if (force) {
                 throw SignedToolContext.compactionFailure(messages)
@@ -89,7 +117,8 @@ internal class AgentContextSession(
             return
         }
         val operation = java.util.UUID.randomUUID().toString()
-        onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, before))
+        onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, before,
+            reasonCode = reason))
         try {
             val outcome = AgentContextCompactor(
                 config = config,
@@ -116,11 +145,19 @@ internal class AgentContextSession(
             while (messages.length() > 0) messages.remove(messages.length() - 1)
             for (index in 0 until candidate.length()) messages.put(candidate.getJSONObject(index))
             inputTokens = null
+            pendingCompactionMeasurement = PendingCompactionMeasurement(
+                operationId = operation,
+                tokensBefore = before,
+                reasonCode = reason,
+                usage = outcome.usage,
+                archiveId = outcome.archiveId,
+            )
             onEvent(
                 AgentEvent.ContextCompaction(
                     operationId = operation,
                     phase = AgentEvent.ContextCompaction.PHASE_COMPLETED,
                     tokensBefore = before,
+                    reasonCode = reason,
                     usage = outcome.usage,
                     archiveId = outcome.archiveId,
                 ),
@@ -146,5 +183,7 @@ internal class AgentContextSession(
 
     private companion object {
         const val TRIGGER_RATIO = 0.85
+        private const val REASON_MANUAL = "manual"
+        private const val REASON_AUTO_THRESHOLD = "auto_threshold_85_percent"
     }
 }

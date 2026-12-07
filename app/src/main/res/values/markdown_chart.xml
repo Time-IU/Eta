@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_chart_line">Line chart</string>
+    <string name="markdown_chart_bar">Bar chart</string>
+    <string name="markdown_chart_donut">Donut chart</string>
+    <string name="markdown_chart_show_data">Show data table</string>
+    <string name="markdown_chart_show_chart">Show chart</string>
+    <string name="markdown_chart_label">Label</string>
+    <string name="markdown_chart_value">Value</string>
+    <string name="markdown_chart_value_with_unit">Value (%1$s)</string>
+    <string name="markdown_chart_scrub">Touch and hold, then drag to read a point.</string>
+    <string name="markdown_chart_readout">%1$s: %2$s</string>
+    <string name="markdown_chart_show_source">Show source</string>
+    <string name="markdown_chart_hide_source">Hide source</string>
+    <string name="markdown_chart_source_search_match">Match in chart source · Show source</string>
+    <string name="markdown_chart_source_reading">Reading chart source · Show source</string>
+</resources>

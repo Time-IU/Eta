@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,14 +46,13 @@ internal fun CustomMessageSelection(
     content: @Composable () -> Unit,
 ) {
     val hits = remember { MessageSentenceHits() }
-    val latestContent = rememberUpdatedState(content)
-    // Move the same render tree: selection toggles must not restart parsing/reveal or recreate body state.
-    val body = remember { movableContentOf { latestContent.value() } }
     CompositionLocalProvider(LocalMessageSentenceHits provides hits) {
         if (!explicitSelection) {
             // Null the public selection registrar: ordinary text must not join an ancestor.
             // This does not intercept pointers; combinedClickable and list dragging stay native.
-            DisableSelection { body() }
+            // Keep independent composition groups: never move live selectable modifier
+            // nodes out of their SelectionContainer during a registrar change.
+            DisableSelection { content() }
             return@CompositionLocalProvider
         }
         val selection = rememberSelectionState()
@@ -107,15 +105,15 @@ internal fun CustomMessageSelection(
                         item(key = action, label = action.label) {
                             // Capture the real current substring before releasing toolbar focus.
                             val selected = selection.selectedTexts.joinToString("\n") { it.text }
-                            currentActions.value?.perform?.invoke(action, selected)
                             close()
+                            currentActions.value?.perform?.invoke(action, selected)
                         }
                     }
                 }
                 // Remove native Copy/Select-all/process-text as well: no duplicates or overflow list.
                 .filterTextContextMenuComponents { it.key is CustomSelectionAction },
         ) {
-            Column { body() }
+            Column { content() }
         }
     }
 }

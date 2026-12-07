@@ -1,0 +1,9 @@
+<resources>
+    <string name="mcp_diag_http">MCP 服务器返回 HTTP %1$d；请检查服务状态、接口路径和访问权限。</string>
+    <string name="mcp_diag_protocol">MCP JSON-RPC 协议返回错误（code=%1$d）；请检查服务器协议兼容性。</string>
+    <string name="mcp_diag_connection">无法连接 MCP 服务器；请检查网络、地址和服务是否可达。</string>
+    <string name="mcp_diag_invalid_response">MCP 响应无法读取或不符合预期协议格式。</string>
+    <string name="mcp_diag_unknown">MCP 调用未能完成；未取得可分类的服务器响应。</string>
+    <string name="mcp_diag_tool_rejected">MCP 工具已收到请求，但工具自身报告执行失败；请查看返回内容中的具体原因。</string>
+    <string name="mcp_diag_redacted">工具返回内容包含脱敏标记；这不表示 MCP 连接或工具调用失败。</string>
+</resources>

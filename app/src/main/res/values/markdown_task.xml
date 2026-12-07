@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_task_pending">Pending</string>
+    <string name="markdown_task_running">Running</string>
+    <string name="markdown_task_done">Done</string>
+    <string name="markdown_task_failed">Failed</string>
+    <string name="markdown_task_cancelled">Cancelled</string>
+</resources>

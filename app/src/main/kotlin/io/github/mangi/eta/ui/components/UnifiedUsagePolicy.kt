@@ -7,7 +7,7 @@ import java.util.Locale
 /** Projection only: never adds latestUsage to the already aggregated sessionStats. */
 internal enum class UnifiedUsageScope { CURRENT, LATEST, SESSION }
 internal enum class UnifiedUsageMetric {
-    CONTEXT_USED, CONTEXT_LIMIT, CONTEXT_RATIO, SYSTEM, TOOLS, MESSAGES,
+    CONTEXT_USED, CONTEXT_LIMIT, CONTEXT_RATIO, REQUEST_CONTEXT, TURN_INPUT, COMPACTION_THRESHOLD, SYSTEM, TOOLS, MESSAGES,
     INPUT, UNCACHED, CACHE_READ, CACHE_WRITE, CACHE_HIT, OUTPUT, REASONING, TOTAL,
     REQUEST_COUNT, STEPS, TURNS, MODEL_TIME, TOOL_TIME, REQUEST_TIME, TTFT, TPS,
     COMPACTION_COUNT, COMPACTION_INPUT, COMPACTION_UNCACHED, COMPACTION_READ,
@@ -41,6 +41,10 @@ internal fun unifiedUsageSections(usage: AgentContextUsageUi): List<UnifiedUsage
         row(UnifiedUsageMetric.CONTEXT_RATIO,
             if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0)
                 String.format(Locale.ROOT, "%.1f%%", usage.contextTokens * 100.0 / usage.contextWindow) else null),
+        row(UnifiedUsageMetric.REQUEST_CONTEXT, tok(usage.latestUsage?.contextTokens)),
+        row(UnifiedUsageMetric.TURN_INPUT, tok(usage.latestUsage?.inputTokens)),
+        row(UnifiedUsageMetric.COMPACTION_THRESHOLD,
+            usage.contextWindow?.takeIf { it > 0 }?.let { tok((it * 0.85).toInt()) }),
         row(UnifiedUsageMetric.SYSTEM, tok(usage.systemPromptTokens), true),
         row(UnifiedUsageMetric.TOOLS, tok(usage.toolDefinitionTokens), true),
         row(UnifiedUsageMetric.MESSAGES, tok(usage.conversationTokens), true),

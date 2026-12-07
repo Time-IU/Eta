@@ -214,6 +214,20 @@ class AgentModelPickerProjectorTest {
     }
 
     @Test
+    fun missingUsageInNewTurnDoesNotReusePreviousTurnRequestMetrics() {
+        val messages = listOf(
+            UserMessageUi(id = "u1", content = "old"),
+            AgentMessageUi(id = "a1", content = "old", usage = TokenUsageUi(contextTokens = 70, inputTokens = 100)),
+            UserMessageUi(id = "u2", content = "new"),
+            AgentMessageUi(id = "a2", content = "new", usage = null),
+        )
+        val result = latestContextUsage(messages, AgentModelOptionUi("m", "p", "Provider", "openai", "model", "Model", 1_000))
+        assertNull(result.latestUsage)
+        assertEquals(70, result.contextTokens)
+        assertEquals(1_000, result.contextWindow)
+    }
+
+    @Test
     fun contextUsageProgress_handlesMissingInvalidAndOverflowValues() {
         assertNull(contextUsageProgress(null, 100_000))
         assertNull(contextUsageProgress(10_000, null))

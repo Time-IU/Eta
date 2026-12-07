@@ -26,6 +26,17 @@ class VirtualScreenRoutingIsolationTest {
         assertEquals(VirtualScreenRoutingPolicy.Target.CANVAS, ownerB.target)
     }
 
+    @Test fun enabledSettingDoesNotRouteSmartTapBeforeVirtualLaunch() {
+        val route = VirtualScreenRoutingPolicy()
+        assertFalse(route.shouldRoute("observe_screen", enabled = true))
+        assertFalse(route.shouldRoute("tap_smart", enabled = true))
+        route.selectVirtual()
+        assertTrue(route.shouldRoute("observe_screen", enabled = true))
+        assertTrue(route.shouldRoute("tap_smart", enabled = true))
+        route.selectMain()
+        assertFalse(route.shouldRoute("tap_smart", enabled = true))
+    }
+
     @Test fun routeChangesOnlyAfterAnExplicitSuccessfulSelection() {
         val route = VirtualScreenRoutingPolicy()
         assertFalse(route.shouldRoute("lingscreen_open_app", true))

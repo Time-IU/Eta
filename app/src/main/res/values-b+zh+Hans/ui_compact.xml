@@ -90,4 +90,8 @@
    <string name="unified_usage_subagent_hit">累计子智能体缓存命中率</string>
    <string name="unified_usage_non_incremental_miss">非增量未命中</string>
    <string name="unified_usage_compaction_repay">压缩后缓存重建 token</string>
+
+  <string name="unified_usage_context_request">最近有回报的请求占用</string>
+  <string name="unified_usage_turn_input">本轮已回报输入合计</string>
+  <string name="unified_usage_compaction_threshold">自动压缩阈值（85%）</string>
 </resources>

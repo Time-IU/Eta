@@ -1,0 +1,9 @@
+<resources>
+    <string name="mcp_diag_http">MCP 伺服器回傳 HTTP %1$d；請檢查服務狀態、介面路徑和存取權限。</string>
+    <string name="mcp_diag_protocol">MCP JSON-RPC 協定回傳錯誤（code=%1$d）；請檢查伺服器協定相容性。</string>
+    <string name="mcp_diag_connection">無法連線 MCP 伺服器；請檢查網路、位址和服務是否可達。</string>
+    <string name="mcp_diag_invalid_response">MCP 回應無法讀取或不符合預期協定格式。</string>
+    <string name="mcp_diag_unknown">MCP 呼叫未能完成；未取得可分類的伺服器回應。</string>
+    <string name="mcp_diag_tool_rejected">MCP 工具已收到請求，但工具本身回報執行失敗；請查看回傳內容中的具體原因。</string>
+    <string name="mcp_diag_redacted">工具回傳內容包含脫敏標記；這不表示 MCP 連線或工具呼叫失敗。</string>
+</resources>

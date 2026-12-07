@@ -54,13 +54,21 @@ internal fun UnifiedUsageSheet(show: Boolean, usage: AgentContextUsageUi, canCom
                     style = MiuixTheme.textStyles.body1.copy(fontSize = 14.sp, lineHeight = 20.sp), color = ink, textAlign = TextAlign.End)
             }
             UsageDivider()
-            val contextText = listOfNotNull(value(current, UnifiedUsageMetric.CONTEXT_USED),
-                value(current, UnifiedUsageMetric.CONTEXT_LIMIT)).let { values ->
-                if (values.size == 2) values.joinToString(" / ") { usageDisplayValue(it, compact = true) ?: it } +
-                    (value(current, UnifiedUsageMetric.CONTEXT_RATIO)?.let { " · $it" } ?: "") else null
-            }
+            val contextUsed = usageDisplayValue(value(current, UnifiedUsageMetric.CONTEXT_USED), compact = true) ?: "—"
+            val contextLimit = usageDisplayValue(value(current, UnifiedUsageMetric.CONTEXT_LIMIT), compact = true) ?: "—"
+            val contextText = "$contextUsed / $contextLimit" +
+                (value(current, UnifiedUsageMetric.CONTEXT_RATIO)?.let { " · $it" } ?: "")
             UsageMetricRow(stringResource(R.string.context_panel_label), contextText,
                 onHelp = { help = UnifiedUsageScope.CURRENT to UnifiedUsageMetric.CONTEXT_USED })
+            UsageMetricRow(stringResource(R.string.unified_usage_context_request),
+                usageDisplayValue(value(current, UnifiedUsageMetric.REQUEST_CONTEXT)),
+                onHelp = { help = UnifiedUsageScope.CURRENT to UnifiedUsageMetric.REQUEST_CONTEXT })
+            UsageMetricRow(stringResource(R.string.unified_usage_turn_input),
+                usageDisplayValue(value(current, UnifiedUsageMetric.TURN_INPUT)),
+                onHelp = { help = UnifiedUsageScope.CURRENT to UnifiedUsageMetric.TURN_INPUT })
+            UsageMetricRow(stringResource(R.string.unified_usage_compaction_threshold),
+                usageDisplayValue(value(current, UnifiedUsageMetric.COMPACTION_THRESHOLD)),
+                onHelp = { help = UnifiedUsageScope.CURRENT to UnifiedUsageMetric.COMPACTION_THRESHOLD })
             val mainMetrics = listOf(UnifiedUsageMetric.CACHE_HIT, UnifiedUsageMetric.UNCACHED,
                 UnifiedUsageMetric.CACHE_WRITE, UnifiedUsageMetric.CACHE_READ, UnifiedUsageMetric.OUTPUT)
             mainMetrics.forEach { metric ->
@@ -149,6 +157,7 @@ internal fun UnifiedUsageSheet(show: Boolean, usage: AgentContextUsageUi, canCom
 
 private fun usageMetricExplanation(metric: UnifiedUsageMetric): Int = when (metric) {
     UnifiedUsageMetric.CONTEXT_USED, UnifiedUsageMetric.CONTEXT_LIMIT, UnifiedUsageMetric.CONTEXT_RATIO,
+    UnifiedUsageMetric.REQUEST_CONTEXT, UnifiedUsageMetric.TURN_INPUT, UnifiedUsageMetric.COMPACTION_THRESHOLD,
     UnifiedUsageMetric.SYSTEM, UnifiedUsageMetric.TOOLS, UnifiedUsageMetric.MESSAGES -> R.string.refine_help_context
     UnifiedUsageMetric.CACHE_HIT -> R.string.compact_help_hit
     UnifiedUsageMetric.CACHE_READ -> R.string.compact_help_read
@@ -171,6 +180,9 @@ internal fun unifiedUsageMetricLabel(metric: UnifiedUsageMetric): Int = when (me
     UnifiedUsageMetric.CONTEXT_USED -> R.string.unified_usage_context_used
     UnifiedUsageMetric.CONTEXT_LIMIT -> R.string.unified_usage_context_limit
     UnifiedUsageMetric.CONTEXT_RATIO -> R.string.unified_usage_context_ratio
+    UnifiedUsageMetric.REQUEST_CONTEXT -> R.string.unified_usage_context_request
+    UnifiedUsageMetric.TURN_INPUT -> R.string.unified_usage_turn_input
+    UnifiedUsageMetric.COMPACTION_THRESHOLD -> R.string.unified_usage_compaction_threshold
     UnifiedUsageMetric.SYSTEM -> R.string.unified_usage_system
     UnifiedUsageMetric.TOOLS -> R.string.unified_usage_tools
     UnifiedUsageMetric.MESSAGES -> R.string.unified_usage_messages

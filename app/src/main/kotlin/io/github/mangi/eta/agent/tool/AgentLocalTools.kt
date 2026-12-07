@@ -448,8 +448,8 @@ internal class AgentLocalTools(
                 "tap_smart" -> textResult(
                     errorResult(
                         "VIRTUAL_ONLY",
-                        "tap_smart 只在灵屏会话可用；主屏请先 observe_screen，再用 tap_element 或 tap_area",
-                    )
+                        "当前未路由到灵屏，未点击。要在灵屏操作，请先 launch_app(display=virtual)，再 observe_screen 确认 canvas=virtual 和目标应用；在主屏请用同次观察的 tap_element 或 tap_area。",
+                    ).let { JSONObject(it).put("virtual_screen_routed", false).toString() }
                 )
                 "tap_element" -> afterAction(tapElement(args))
                 "long_press" -> afterAction(longPress(args))

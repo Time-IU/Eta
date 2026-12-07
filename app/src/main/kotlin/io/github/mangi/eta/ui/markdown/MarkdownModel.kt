@@ -67,6 +67,11 @@ internal data class MarkdownCode(
     val language: String?,
     override val text: AnnotatedString,
     override val sourceRuns: List<MarkdownSourceRun> = emptyList(),
+    val chart: MarkdownChart? = null,
+    val hasMermaidPreview: Boolean = false,
+    val hasRealCloser: Boolean = false,
+    val form: MarkdownForm? = null,
+    val taskPlan: MarkdownTaskPlan? = null,
 ) : MarkdownTextBlock
 
 /**

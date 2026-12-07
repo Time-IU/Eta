@@ -90,4 +90,8 @@
    <string name="unified_usage_subagent_hit">Cumulative subagent cache hit ratio</string>
    <string name="unified_usage_non_incremental_miss">Non-incremental cache misses</string>
    <string name="unified_usage_compaction_repay">Compaction cache rebuild tokens</string>
+
+  <string name="unified_usage_context_request">Latest reported request occupancy</string>
+  <string name="unified_usage_turn_input">Current turn reported input total</string>
+  <string name="unified_usage_compaction_threshold">Automatic compaction threshold (85%)</string>
 </resources>

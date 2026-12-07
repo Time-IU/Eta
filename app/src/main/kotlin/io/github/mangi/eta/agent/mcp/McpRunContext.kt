@@ -122,8 +122,9 @@ internal class McpToolExecutor(
                 ).also { clients[tool.server.id] = it }
             }
             adaptResult(tool, client.callTool(tool.definition, arguments))
-        }.getOrElse {
-            failure("MCP_CALL_FAILED", "MCP 工具调用失败")
+        }.getOrElse { cause ->
+            val diagnostic = McpFailureDiagnostic.from(cause)
+            failure(diagnostic.code, diagnostic.message, diagnostic.toJson())
         }
     }
 
@@ -229,8 +230,12 @@ internal class McpToolExecutor(
                 else -> omittedItems += 1
             }
         }
+        val isToolError = result.optBoolean("isError", false)
+        val hasRedactedContent = (0 until textItems.length()).any { index ->
+            McpFailureDiagnostic.containsRedactionMarker(textItems.optString(index))
+        }
         val payload = JSONObject()
-            .put("ok", !result.optBoolean("isError", false))
+            .put("ok", !isToolError)
             .put("server", tool.server.name)
             .put("tool", tool.definition.name)
             .put("content", textItems)
@@ -244,7 +249,25 @@ internal class McpToolExecutor(
         }
         if (truncated) payload.put("truncated", true)
         if (omittedItems > 0) payload.put("omitted_items", omittedItems)
-        if (result.optBoolean("isError", false)) payload.put("code", "MCP_TOOL_ERROR")
+        if (isToolError) {
+            payload.put("code", "MCP_TOOL_REJECTED")
+            payload.put("diagnostic", McpFailureDiagnostic.Detail(
+                category = "tool_rejection",
+                code = "MCP_TOOL_REJECTED",
+                message = io.github.mangi.eta.core.AppStrings.get(
+                    io.github.mangi.eta.R.string.mcp_diag_tool_rejected,
+                    "MCP 工具已收到请求，但工具自身报告执行失败；请查看返回内容中的具体原因。",
+                ),
+            ).toJson())
+        } else if (hasRedactedContent) {
+            payload.put("diagnostic", McpFailureDiagnostic.Detail(
+                category = "redacted", code = "MCP_RESULT_REDACTED",
+                message = io.github.mangi.eta.core.AppStrings.get(
+                    io.github.mangi.eta.R.string.mcp_diag_redacted,
+                    "工具返回内容包含脱敏标记；这不表示 MCP 连接或工具调用失败。",
+                ),
+            ).toJson())
+        }
         return AgentModelClient.ToolResult(
             content = payload.toString(),
             images = images,
@@ -252,12 +275,13 @@ internal class McpToolExecutor(
         )
     }
 
-    private fun failure(code: String, message: String): AgentModelClient.ToolResult =
+    private fun failure(code: String, message: String, diagnostic: JSONObject? = null): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(
             content = JSONObject()
                 .put("ok", false)
                 .put("code", code)
                 .put("message", message)
+                .also { payload -> diagnostic?.let { payload.put("diagnostic", it) } }
                 .toString(),
             sensitive = true,
         )

@@ -12,6 +12,7 @@
 | Sherpa-ONNX Kotlin/JNI | `com/k2fsa/sherpa/onnx/`、`libsherpa-onnx-jni.so` | [k2-fsa/sherpa-onnx v2.0.1](https://github.com/k2-fsa/sherpa-onnx/tree/af2d8d81dbfa61c4cea4c568da78f3982edca005)，Apache-2.0；JNI 对应官方 Android release |
 | ONNX Runtime | `libonnxruntime.so` | Microsoft ONNX Runtime，预编译文件来自上述 Sherpa Android release；MIT，许可及第三方 notices 在 `assets/qwen_asr/` |
 | Sherpa-NCNN wrapper/旧兼容库 | `com/k2fsa/sherpa/ncnn/`、两份 NCNN .so | 参考 [Quor-a/ZorvAI](https://github.com/Quor-a/ZorvAI/tree/036e4cdc4e0d5c8aa3e8dd192aa4ddf441984e24) 的 Apache-2.0 语音实现；Sherpa-NCNN Apache-2.0，Tencent NCNN BSD-3-Clause；详见 `assets/offline_asr/NOTICE.md` |
+| Mermaid 11.14.0 | `assets/mermaid/mermaid.min.js`；离线按需渲染 | npm `mermaid@11.14.0` 原版 `dist/mermaid.min.js`；MIT 许可见 `assets/licenses/mermaid-MIT.txt`，资源 SHA-256：`217b66ef4279c33c141b4afe22effad10a91c02558dc70917be2c0981e78ed87` |
 
 ### Vosk Android 与 JNA（本次新增依赖）
 

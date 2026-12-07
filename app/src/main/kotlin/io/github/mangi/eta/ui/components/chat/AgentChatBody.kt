@@ -1170,6 +1170,7 @@ internal fun AgentConversationMessages(
                                         val message = entry.message
                                         ChatMessageItem(
                                             message = message,
+                                            conversationKey = conversationKey,
                                             assistantOverlay = assistantOverlay,
                                             retainedStreamingState = (message as? AgentMessageUi)
                                                 ?.let { streamingMarkdownStates[it.id] },

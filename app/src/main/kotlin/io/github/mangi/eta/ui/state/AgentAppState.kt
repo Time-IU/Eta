@@ -66,6 +66,7 @@ import io.github.mangi.eta.ui.app.ApprovalChatDecisionRelay
 import io.github.mangi.eta.ui.app.ChatDraftSession
 import io.github.mangi.eta.ui.app.ChatDraftWrites
 import io.github.mangi.eta.ui.app.ChatDraftStore
+import io.github.mangi.eta.ui.markdown.mergeConfirmedFormIntoDraft
 import io.github.mangi.eta.ui.app.ExternalConversationHistory
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -347,6 +348,22 @@ internal class AgentAppState(
             homeState.messageEdit?.let { draft.beginEdit(homeState.input) }
             activeDraft = draft
         }
+    }
+
+    /** Confirmed form values go to the visible ordinary composer, never to the send path. */
+    fun appendRichReplyDraft(expectedOwner: String, expectedSession: ChatDraftSession, formText: String) {
+        if (selectedConversationId != expectedOwner || activeDraft !== expectedSession ||
+            !homeState.isConversationLoaded || homeState.messageEdit != null ||
+            isBranchingCurrentConversation || formText.isBlank()
+        ) return
+        val current = expectedSession.text
+        val merged = mergeConfirmedFormIntoDraft(current, formText)
+        if (merged == current) return
+        updateCurrentConversation(homeState.copy(
+            input = merged,
+            inputSyncVersion = homeState.inputSyncVersion + 1,
+            focusInputOnSync = true,
+        ), updateTimestamp = false)
     }
 
     private fun discardDraft(conversationId: String) {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_mermaid_title">Mermaid 示意图</string>
+    <string name="markdown_mermaid_show">预览 Mermaid</string>
+    <string name="markdown_mermaid_hide">收起预览</string>
+    <string name="markdown_mermaid_fullscreen">全屏查看</string>
+    <string name="markdown_mermaid_close">关闭</string>
+    <string name="markdown_mermaid_loading">正在渲染示意图…</string>
+    <string name="markdown_mermaid_error">无法预览示意图，仍可查看或复制源码。</string>
+    <string name="markdown_mermaid_input_error">示意图为空或超出预览大小限制，仍可查看或复制源码。</string>
+</resources>

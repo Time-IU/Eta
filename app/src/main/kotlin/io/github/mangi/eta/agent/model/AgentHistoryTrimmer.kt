@@ -46,34 +46,43 @@ internal object AgentHistoryTrimmer {
         contextWindow: Int?,
         reservedTokens: Int = 0,
         minKeepRounds: Int = MIN_KEEP_ROUNDS,
+        estimateReservedTokens: () -> Int = { reservedTokens },
     ): Outcome {
         val window = contextWindow?.takeIf { it > 0 } ?: return Outcome()
         val historyEnd = messages.length() - 1
         if (historyEnd <= systemCount) return Outcome()
-        val budget = (window * HISTORY_SHARE).toInt() - reservedTokens
-        if (budget <= 0) return Outcome()
-
         val roundStarts = (systemCount until historyEnd)
             .filter { isUserTurn(messages.optJSONObject(it)) }
         if (roundStarts.size <= minKeepRounds) return Outcome()
 
-        var used = 0
-        for (index in systemCount until historyEnd) used += estimateMessageTokens(messages.optJSONObject(index))
+        val budget = (window * HISTORY_SHARE).toInt() - estimateReservedTokens()
+        if (budget <= 0) return Outcome()
 
-        var droppedRounds = 0
-        var dropCount = 0
-        while (roundStarts.size - droppedRounds > minKeepRounds && used > budget) {
-            val roundEnd = roundStarts.getOrNull(droppedRounds + 1) ?: break
-            var dropped = 0
-            for (index in systemCount + dropCount until roundEnd) {
-                dropped += estimateMessageTokens(messages.optJSONObject(index))
-            }
-            dropCount = roundEnd - systemCount
-            droppedRounds++
-            used -= dropped
+        // Start with the mandatory newest rounds, then walk backwards while there is room.
+        // Once a round doesn't fit, everything older would have been removed anyway.
+        val lastKeptBoundary = (roundStarts.size - minKeepRounds).coerceAtMost(roundStarts.lastIndex)
+        var keptStart = roundStarts[lastKeptBoundary]
+        var used = 0L
+        for (index in keptStart until historyEnd) {
+            used += estimateMessageTokens(messages.optJSONObject(index))
+            if (used > budget) break
         }
-        if (dropCount == 0) return Outcome()
-        repeat(dropCount) { messages.remove(systemCount) }
+        var droppedRounds = lastKeptBoundary
+        while (droppedRounds > 0 && used <= budget) {
+            val candidate = if (droppedRounds == 1) systemCount else roundStarts[droppedRounds - 1]
+            for (index in keptStart - 1 downTo candidate) {
+                used += estimateMessageTokens(messages.optJSONObject(index))
+                if (used > budget) break
+            }
+            if (used > budget) break
+            keptStart = candidate
+            droppedRounds--
+        }
+        if (droppedRounds == 0) return Outcome()
+        val dropCount = keptStart - systemCount
+        val length = messages.length()
+        for (index in keptStart until length) messages.put(index - dropCount, messages.opt(index))
+        for (index in length - 1 downTo length - dropCount) messages.remove(index)
         return Outcome(omittedMessages = dropCount, omittedUserRounds = droppedRounds)
     }
 

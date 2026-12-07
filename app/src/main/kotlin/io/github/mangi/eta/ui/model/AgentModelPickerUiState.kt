@@ -232,13 +232,14 @@ internal fun latestContextUsage(
     // These have different lifetimes: a partial newer run must not inherit the older
     // run's request metrics, while its missing context can still use an older snapshot.
     var latestUsage: TokenUsageUi? = null
+    var latestUsageResolved = false
     var contextSnapshot: TokenUsageUi? = null
     var contextResolved = false
     for (message in messages.asReversed()) {
         when (message) {
             is AgentMessageUi -> {
                 val recorded = message.usage
-                if (latestUsage == null && recorded != null && !recorded.isEmpty) {
+                if (!latestUsageResolved && latestUsage == null && recorded != null && !recorded.isEmpty) {
                     latestUsage = recorded
                 }
                 if (!contextResolved && recorded?.contextTokens != null) {
@@ -253,7 +254,10 @@ internal fun latestContextUsage(
             }
             else -> Unit
         }
-        if (contextResolved && latestUsage != null) break
+        // Do not carry yesterday's request/turn usage into a newer user turn that
+        // has not reported usage yet. The context snapshot may remain independently known.
+        if (message is UserMessageUi) latestUsageResolved = true
+        if (contextResolved && latestUsageResolved) break
     }
     return AgentContextUsageUi(
         contextTokens = contextSnapshot?.contextTokens,
