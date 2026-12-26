@@ -1,126 +1,167 @@
-# Eta · Time-IU 定制版
+# Eta Flow
 
-**简体中文** | [English](README_EN.md)
+**简体中文** · [English](README_EN.md)
 
-本仓库是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的非官方定制分支，整合了 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的部分改动。定制版独立编号，不代表上游发布或背书。
+<img src="app/src/main/assets/branding/Eta-Flow.svg" width="112" alt="Flow icon">
 
-[下载 v4.2.5-rc.13（预发布）](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.13) · [发布源码](https://github.com/Time-IU/Eta/tree/v4.2.5-rc.13) · [第三方声明](THIRD_PARTY.md)
+**让对话、语音与手机操作自然衔接的 Android 助手。**
+
+Eta Flow 是 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的非官方定制分支。更名是为了让安装包、发布记录和反馈入口与上游 Eta 清楚区分，并不意味着上游更名或为本分支背书。感谢 Eta 的作者和贡献者，以及 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 提供的部分实现。
+
+[下载 v4.2.5-rc.47（预发行版）](https://github.com/Time-IU/Eta/releases/tag/v4.2.5-rc.47) · [功能演示](docs/ETA_FLOW_DEMOS.md) · [构建说明](BUILD.md) · [第三方声明](THIRD_PARTY.md)
+
+## 品牌与图标
+
+| Flow · 默认 | Orbit · 可选 | Spark · 可选 |
+| :---: | :---: | :---: |
+| <img src="app/src/main/assets/branding/Eta-Flow.svg" width="84" alt="Flow icon"> | <img src="app/src/main/assets/branding/Eta-Orbit.svg" width="84" alt="Orbit icon"> | <img src="app/src/main/assets/branding/Eta-Spark.svg" width="84" alt="Spark icon"> |
+| 蓝色主标识，呼应从对话到操作的连贯体验。 | 紫色备选，让桌面入口有另一种辨识度。 | 暖色备选，适合明亮的桌面配色。 |
+
+三套方案对应同一个应用，不是独立版本或功能档位。在「设置 → 外观 → 桌面图标」中选择，应用自身的通知图形会随之切换。上图使用 SVG 原稿，桌面裁切以启动器为准。
 
 ## 相比上游 Eta v4.0.0
 
-对照基准为 [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0)（`26e98351`）。以下是定制版的主要差异，包含本分支修改、Eta-por 整合及部分后续上游改动，并非全部为本分支原创，也不是完整差异清单。
+以 [Mangi-11/Eta v4.0.0](https://github.com/Mangi-11/Eta/tree/v4.0.0) (`26e98351`) 为对照，选取截至 rc.47 的代表性变化。差异包含本分支修改、Eta-por 整合和部分后续上游改动，不是完整清单，也不把继承的能力算作原创。
 
-| 方面 | 定制版的主要变化 |
-| --- | --- |
-| 聊天富回复 | 原生折线图、柱状图和环形图；Mermaid 离线预览和全屏查看；图片网格；表单回填草稿；长文卡片编辑与 Markdown 导出；增强代码高亮。可在设置中打开「富格式样例」。表单回填不自动发送，计划卡不代表任务已执行。 |
-| 图片缓存 | 远程图片仍需手动首次加载；成功后写入本地缓存。缓存仍在时，切换会话、滚回消息或重启后可直接显示，无需重新请求图片。本次不改代理配置。 |
-| 聊天界面与上下文 | 延续 COUI / Miuix 定制外观；按会话保留输入草稿，调整聊天横滑与抽屉的手势冲突，细化上下文与缓存状态显示及长会话的上下文准备。 |
-| 本机语音 | 在上游语音能力之外，整合多引擎离线识别及模型下载、导入和管理；模型权重不随 APK 打包。 |
-| 后台画布与工具 | 调整后台画布接管和授权裁决的呈现，保留原消息流里的裁决记录；未收到回执时不显示为已送达。工具管理按当前设备展示。 |
-| 手机端构建 | Linux 工具环境支持导入和校验 Android 构建组件，提供 Gradle 官方下载与 Android SDK 安装指引；PRoot 与 chroot 分别处理 GitHub 凭据同步结果。 |
+| 领域 | 新增与优化 | 演示 |
+| --- | --- | --- |
+| 富回复 | 原生图表、Mermaid、SVG 及交互卡片；全局浮窗可内联预览已完成回复中的 SVG 和 Mermaid。 | [查看示例](docs/ETA_FLOW_DEMOS.md#rich-replies) |
+| 本机语音 | 可编辑唤醒词、多模板声纹及测试诊断；默认「你好，埃塔」，播报设置分别适配 COUI 和 MIUIX。 | [查看示例](docs/ETA_FLOW_DEMOS.md#voice) |
+| 外观与会话 | 可切换桌面图标、独立的首页顶栏标题玻璃、按会话保存的工具档。 | [查看示例](docs/ETA_FLOW_DEMOS.md#appearance) |
+| 协作与上下文 | 按会话启用协作，主助手保留原授权并汇总成员结果；近期上下文按模型预算保留完整轮次。 | [查看示例](docs/ETA_FLOW_DEMOS.md#collaboration) |
+| 后台操作 | 改进后台屏、小窗预览与接管交互，区分尚未确认与实际完成。 | [查看示例](docs/ETA_FLOW_DEMOS.md#background) |
+| 诊断与备份 | 崩溃记录默认 3 份，可选 1、3、5、10；自动备份仅生成轻量 JSON。 | [查看示例](docs/ETA_FLOW_DEMOS.md#maintenance) |
 
-**验证范围**：最低 Android 14。本候选版通过本机离线 Release 构建、11 项定向回归和 APK 签名校验；未做 rc.13 覆盖安装或真机断网切回会话验收。不使用 GitHub Actions 构建。
+> **发布与验证范围**：最低 Android 14。签名 APK 来自本地工作区，并非从 GitHub 发布标签重建；页面自动生成的源码归档不等同于 APK 构建源码。语音设置与唤醒词专项通过，两项较广泛的界面测试未通过；双主题排版、唤醒及浮窗自动发送仍需真机验收。
 
-> 下方为 3.4.4 定制版的历史演示，不代表 rc.13 的实机验收。
+## 你可以直接对 Eta 说
 
-## 实机截图（3.4.4+local.horizontal-regions）
+- **电源键看屏问答与当前页代办** — *长按电源键直接针对当前屏幕提问，或让 Eta 原地帮你填表单信息、写外卖好评并提交等。*
+- **真机玩机与模块制作** — *“检查我这台手机当前的系统环境和配置，帮我写一个 Magisk 模块，打包好直接刷入。”*
+- **手机疑难杂症与排错分析** — *遇到异常耗电、通知不响、权限冲突或 App 闪退等手机疑难杂症，直接让 Eta 查系统状态、抓最近的 logcat 日志或分析安装包，快速定位并处理。*
+- **手机上自由 Vibe Coding** — *随时随地在完整 Linux 环境与 Android 自身 Root Shell 里写代码、建项目、拉仓库、跑测试，或在触控 PTY 终端里直接运行 Claude Code、Codex；开发 Android 应用或系统模块时，还能直接查看真机状态、系统底层并反编译系统组件，贴着真实环境开发调试。*
+- **打通小布记忆与个人数据** — *“翻一下我小布记忆里一键闪记或收藏的小红书攻略、抖音视频摘要、账单和机票订单，整理成下周出行计划写进日历，再定好出发当天的闹钟。”*
+- **后台静默跨应用办事** — *在新装或不常用的 App 里省去翻菜单的麻烦——例如“去机票软件里帮我找到换座位并选个靠窗位置，我在看视频别打扰我，到确认页再交给我”。*
+- **定时值守与多路调研** — *“每天早上 8 点整理昨天的通知和今日日程，有重要变化再提醒我；或者同时开几个 Subagent 并行调研资料。”*
+- **情感陪伴与角色互动** — *创建专属角色或导入酒馆（SillyTavern）角色卡，在世界书与独立剧情记忆中日常陪伴；结合手机里全方位的个人上下文，角色更懂你的日常，也能直接帮你查日程、定闹钟、操作手机。*
 
-以下截图均截取自实际运行的 **`3.4.4+local.horizontal-regions`** 安装包，已裁去系统状态栏并核查确认不含个人对话记录、API 凭据、账号或其他敏感信息。
+## 界面预览
 
-| 聊天主界面与省 Token 工具档弹层 | COUI 外观手势调节与统一后台画布 |
-| :---: | :---: |
-| ![实机截图：无圆圈顶栏、纯聊天/工具档切换、双侧状态栏分组及工具档选择弹层](docs/custom/images/real-chat-and-profiles.png) | ![实机截图：COUI外观与手势精细调节（灵敏度/3-20%切换距离）及统一后台画布设置](docs/custom/images/real-appearance-and-canvas.png) |
+以下是项目已有的能力截图，不是 rc.47 真机验收截图。
 
-| 本机离线语音（8 模型入口与安全管理） | 工具双标签管理与 23 类触发器自动任务 |
-| :---: | :---: |
-| ![实机截图：本机离线识别、SenseVoice Q8_0 推荐、下载/导入/安全删除权重及停顿自动发送](docs/custom/images/real-local-speech.png) | ![实机截图：工具可用状态与模型可用范围双标签管理，以及23项可用触发器自动任务页](docs/custom/images/real-tools-automation.png) |
+| 原生电源键全局唤醒 | 后台虚拟屏运行 | 虚拟屏实时预览与接管 |
+| :---: | :---: | :---: |
+| ![原生电源键全局唤醒](docs/Screenshots/assistant_wake.jpg) | ![后台虚拟屏运行](docs/Screenshots/virtual_display_capsule.jpg) | ![虚拟屏实时预览与接管](docs/Screenshots/virtual_display_preview.jpg) |
 
-<details>
-<summary>设置页面长截图（点击展开）</summary>
+| 全方位个人上下文 | 手机端 Vibe Coding | 触控 PTY 终端 |
+| :---: | :---: | :---: |
+| ![全方位个人上下文](docs/Screenshots/personal_context.jpg) | ![手机端 Vibe Coding](docs/Screenshots/vibe_coding.jpg) | ![触控 PTY 终端](docs/Screenshots/terminal_tui.jpg) |
 
-<a href="docs/custom/images/real-settings-long.png"><img src="docs/custom/images/real-settings-long.png" alt="Eta 设置页面实机长截图：模型提供商、提示词与扩展、工具、系统助手接管、通用、权限、后台画布、统计与存储及通知与显示等分组" width="420"></a>
+| 设置 | 接管小布（历史演示） | 角色与情感陪伴 |
+| :---: | :---: | :---: |
+| ![设置](docs/Screenshots/settings.jpg) | ![接管小布（历史演示）](docs/Screenshots/chat_breeno_analysis.jpg) | ![角色与情感陪伴](docs/Screenshots/characters.jpg) |
 
-点击图片可查看原始分辨率。
+## 核心能力
 
-</details>
+### 系统级助手与个人生态
 
----
+- **全方位个人上下文**：按需检索通知历史、日历、位置、短信验证码、通话与通讯录、相册（文字 OCR 与画面搜图）、录音、剪贴板、健康汇总与聊天图片；ColorOS 上更直接打通**小布记忆**与 **ColorOS 聚合搜索服务（DMP）**，将平时一键闪记或收藏的小红书 / 抖音 / B站图文与视频摘要、随口记灵感、记忆合集、账单、行程、外卖快递、便签、录音摘要及收藏地点，全部开放给你自选的大模型调用。
+- **系统与一方原生操作**：直接调用 Android 与一方应用原生接口读写日历、管理闹钟与计时器、操作便签，并控制亮度、音量、勿扰、手电筒、Wi-Fi、蓝牙、热点、NFC、应用冻结等系统能力。
+- **原生数字助理与系统入口**：设为系统默认数字助理即可长按电源键带屏直唤（早期曾通过 Xposed 接管小布与超级小爱，现已演进为原生方案）；支持 Android 16+ 实时活动（Live Updates / 流体云 / 超级岛）、聊天长按语音输入（千问 / 豆包 / MiMo / DeepSeek）与多引擎播报；适配 ROM 支持长按电源键路由（唤起 Eta、Gemini 或系统默认助手，并自动校正默认助理）与解锁 Google 一圈即搜（手势条长按 / 双指识屏）。
+- **GUI 与后台虚拟屏**：结合无障碍与原图视觉跨应用操作；支持主屏原地接管，具备 Root 或 LSPosed 时跨应用任务默认在后台受信任虚拟屏静默运行，顶部胶囊内置实时微缩预览与随时接管，到达收银台或二维码页时一键移交主屏。
 
-## 与上游原版 Eta v3.4.4 的对比整理
+### 自主编排与移动工具箱
 
-比较基准：上游 [Mangi-11/Eta Releases](https://github.com/Mangi-11/Eta/releases) 中的 **`v3.4.4`**（[`83a25e71`](https://github.com/Mangi-11/Eta/commit/83a25e71eed1e5d8dadbd330362e3999b46595d9)）→ 本仓库当前版本 **`3.4.4+local.horizontal-regions`**（[`1612bc17`](https://github.com/Time-IU/Eta/commit/1612bc1718579bf07cd5a2f84bedf344d8f2931a)）。下列条目同时涵盖本分支原创修改、集成自 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的能力以及合并自上游后期演进的部分特性与修复。
+- **并发 Subagent**：在独立上下文中同时运行多个子任务（内置 `explore`、`coder`、`plan` 及自定义模板），可单独配置轻量副模型并在聊天中实时查看步骤。
+- **定时任务**：支持单次、周期与 Cron 后台自动运行，支持仅在有变化时提醒或静默归档，对话中即可让 Eta 创建与管理。
+- **移动端终端、Linux 与 Vibe Coding**：具备与桌面端 Coding Agent 同样完整的读写文件、代码编辑、搜索与命令执行能力，搭配 Alpine / Debian 完整 Linux 环境（免 Root PRoot / Root chroot），可在手机上自由写代码、做项目；同时提供为移动触控设备独立重新设计实现的 PTY 控制台，可直接运行 Claude Code、Codex 等 TUI，并支持后台常驻任务与文件管理。
+- **网页浏览与 AI 生图**：提供网页搜索与可随时接管的内置浏览器；原生接入 Gemini、OpenAI、xAI、豆包、通义千问、硅基流动六大渠道文生图与图生图，聊天内直接出图并归档画廊。
 
-### 一、界面设计与交互体系
+### 模型、扩展与交互体验
 
-- **COUI 全层级统一与双主题无损切换**：补齐多级设置页、编辑页与 23 处弹层宿主的 COUI 原生骨架与材质/圆角一致性，同步保留 Miuix 模式；将 Root 与系统增强归入「工具」分组，精简设置层级，Miuix 设置页前置图标恢复默认单色样式。
-- **液态玻璃与输入栏重塑**：新增「液态玻璃（试用）」选项控制输入栏与弹层玻璃效果；统一输入栏上方面板与用量卡片背景板；去除顶栏菜单按钮多余圆圈轮廓与右上角独立 AI 工作区图标（工作区功能与文件入口保留在「更多选项」菜单中），并移除无效小白条快捷方式与教学。
-- **输入栏状态栏分组**：重构输入栏上方状态行——左侧为不可点击的实时数值展示（`上下文用量` 直接数值 + `缓存命中`），右侧为完整显示且可点击的 `MCP` 与 `技能` 快捷入口。
-- **消息统一长按菜单与原位选字**：用户消息与助手回复共用同一紧凑长按菜单（复制、选取文字、朗读、分享、删除、引用追问、保存记忆、保存技能、在新对话中继续、编辑／重新生成）；双击消息正文按所在句子原位进入选字，选字条精简为「复制 / 朗读 / 追问 / 完成」。
-- **简洁引用、审核式保存与草稿持久保留**：引用追问采用简洁 Markdown `>` 格式并保留已有输入草稿、不自动发送；手动保存记忆／技能弹出可编辑预览并读回校验，防重复覆写；输入框草稿与编辑态在打开抽屉、进入设置或切换会话后保留，仅在发送或主动清空后删除。
-- **长模型名防裁切面板**：当模型名称过长或全局字体缩放较大导致原生菜单发生行高裁切时，自动转入带搜索功能的可换行底部选择面板，支持按服务商筛选。
-- **长会话查找、导航与分类管理**：合并「会话查找」与对话导航入口，支持按需分页加载当前完整会话历史、实时计数、上下文高亮预览与跳回原消息；侧边栏新增会话分类（新建／分类内新建／多选归类）与长按置顶管理；支持 RaTeX 原生 LaTeX 公式渲染。
+- **模型生态**：支持 OpenAI（Chat Completions / Responses）、Anthropic、Gemini（含 Google Cloud Vertex AI）协议；内置 12 家主流服务商，支持自定义服务、`models.dev` 目录导入及 **Codex（ChatGPT）/ Grok 订阅登录**。
+- **情感陪伴与酒馆生态**：支持创建角色并兼容酒馆（SillyTavern）生态，支持 PNG / JSON 角色卡导入导出、用户人设、内嵌世界书、独立剧情记忆与回复原位编辑重生成；角色会话同样可结合手机个人上下文并调用工具，兼顾情感陪伴与实际办事。
+- **记忆与扩展**：支持 `MEMORY.md` 长期记忆、GitHub / ZIP 安装 Skills 与 Streamable HTTP MCP 远程工具。
+- **日常体验**：支持运行中排队与实时插话（Steer）、对话分支、原生 LaTeX 数学公式渲染、基于 **Miuix** 的原生质感界面与简/繁/英三语界面。
 
-### 二、手势防误触与操作精细调节
+## Eta 的定位
 
-- **全聊天横滑区域隔离（`ChatHorizontalScrollRegion`）**：将横滑指针锁定统一应用至 Markdown 表格、不折行代码块、宽公式与公式回退文本、工具命令卡片、横滑图片与操作行、附件条、状态文本、引用搜索单行输入框以及 HTML/WebView 与 COUI 标签视口。从这些区域内起滑即整次手势锁定给内容浏览，滑到左右边界、反向或拖出视口均不误触会话抽屉；普通正文与空白区域的抽屉手势保持不变。
-- **外置手势灵敏度与提交距离**：外观与主题设置新增「会话列表横滑区域」宽度、「滑动灵敏度」及「滑动切换距离（3%–20%）」调节；拖动越过阈值时触发震动提示、松手切换，未达阈值则回弹。同时取消左滑打开 AI 工作区的易误触快捷手势。
+目前的手机端 AI 工具大致走向两个方向：
 
-### 三、省 Token 策略、模型扩展与运行时能力
+- **手机厂商预装的系统助手**拥有电源键入口、一方接口与私有数据生态，但模型和扩展能力相对封闭，通常绑定自家模型与预设场景。
+- **常见第三方移动 Agent**在模型自由度、Linux 沙盒、Skills 与标准系统权限上已经很成熟，但大多停留在通用接口与独立 App 形态，较少深入 Android 系统底层、厂商 ROM 生态与系统级入口。
 
-- **按任务选择的省 Token 工具档**：顶栏新增「纯聊天」与「工具档（全部工具 / 代码排障 / 手机操作）」切换，按「服务商 + 模型」记忆选择，只收窄下一轮可用的本地工具而不改变已有授权或服务商配置。
-- **长结果预览分页与旧上下文按需回查**：在「代码排障」「手机操作」任务档下，较长的终端、日志或搜索输出优先发送有界预览给模型，模型可通过当前运行内引用的分页接口读取其余片段，无需重复执行命令；非纯聊天档默认只带入最近 16 条历史消息，更早记录不删除，需要时按关键词或分页按需回查。
-- **Google Cloud Vertex AI 与 Gemini 扩展**：原生支持 Google Cloud Vertex AI 接入及流式工具调用路由修复；支持 Gemini `xhigh` 思考档位、新增 Neon 与 Hydrogen 模型预设，新增全局「默认思考深度」设置。
-- **工作流与工具控制增强**：支持主聊天运行期间「Steer」插话注入以保留工具批次与前缀缓存；「工具管理」重构为「可用状态 / 模型可用范围」双标签与分类筛选统计（如屏幕与控件、文本与剪贴板等），当「当前设备 / 全部能力」一致时自动隐藏冗余切换；放宽 MCP 工具发现上限并显式提示分页截断。
-- **自动任务与监控**：新增「自动任务」页面与 23 类触发器（时间计划、设备状态、通知、应用前台、网络、蓝牙、长期记忆更新、任务完成与失败等）；新增「统一用量」诊断面板，以及扩展配置选择性备份、纯 JVM 抽离的 `skill-policy` 校验层。
+**Eta 试图把这两边打通**：一方面保留自由模型与完整 Agent 能力（并发 Subagent、定时任务、触控 PTY 终端与 Linux、AI 生图、Skills、MCP 与酒馆陪伴）；另一方面围绕 Android 系统服务、一方应用与厂商 ROM 做深度适配，将原生数字助理入口、后台受信任虚拟屏、全方位个人上下文与 Root 级真机控制真正接进同一个 Runtime。
 
-### 四、本机离线语音与朗读增强
+> 想了解项目背后的思考、手机 AI 生态边界与长期愿景，欢迎阅读：[《为什么做 Eta》](docs/WHY_ETA.md)。
 
-- **单一「本机离线」入口集成 8 款模型**：支持 Qwen3-ASR-0.6B（Q4_K_M / Q5_K_M GGUF）、SenseVoiceSmall（F16 / Q8_0 / Q4_K_M GGUF 及 INT8 ONNX）以及新增的 Vosk 中文小模型（`vosk-model-small-cn-0.22`）与大模型（`vosk-model-cn-0.22`，Vosk Android `0.3.75` + JNA `5.18.1`）。
-- **唯一推荐与安全权重管理**：`SenseVoice Q8_0` 作为当前唯一推荐与无有效选择时的缺省配置（不强制迁移已有合法选择）；不随 APK 内置权重，全部按需联网下载或从本地 GGUF / 官方原 ZIP 导入，并执行逐文件 SHA-256 校验；新增确认后安全删除已安装权重（使用 `SecureDirectoryStream` + `NOFOLLOW_LINKS` 及文件锁，拒绝任务运行中删除，保留引擎与原文件）；空闲约 120 秒自动释放缓存，离线失败绝不静默回退云端。
-- **长按说话与统一停顿检测**：支持输入栏长按说话、松手自动发送；采集侧共用自适应能量 VAD 停顿检测，统一本地、流式与文件识别的停顿发送边界（按住说话、手动结束与关闭自动发送语义完整保留）。
-- **系统 TTS 与离线朗读播放器**：针对 Oplus 等 ROM 返回的异常语言标签（如 `zho-CHN` / `eng-USA`）做窄范围归一化并严格过滤离线音色，居中优化 TTS 设置按钮；消息定制离线朗读支持暂停后从断点续读、分句进度定位与仅朗读选中文字。
+## 权限与设备支持
 
-### 五、后台画布、厂商入口与稳定性加固
+- **普通设备（免 Root）**：完整对话与模型、情感陪伴与酒馆角色卡、AI 生图、Subagent、定时任务、记忆 / Skills / MCP、网页与浏览器、普通终端与 PRoot Linux、日历 / 通知 / 位置 / 应用使用统计、主屏 GUI Agent、Eta 原生数字助理。
+- **Root 设备**：后台虚拟屏、系统开关与一方应用原生操作（闹钟管理 / 便签等）、应用管理、深层个人上下文（短信 / 通话 / 相册搜图 / 健康 / 聊天图片等）、Root Shell & chroot。
+- **LSPosed + 适配 ROM**：后台虚拟屏、ColorOS / HyperOS 电源键路由（唤起 Eta 或 Gemini）、小布记忆直连查询、解锁 Google 一圈即搜（手势条长按 / 双指识屏）。
 
-- **统一「后台画布」**：将灵屏与虚拟屏整合为共用引擎的单一「后台画布」，保留原有全部设置项（自动后台执行、允许熄屏执行、请求回退主屏、自动停止冲突应用），调整 Hook 同步状态居中显示并消除开关切换时的界面闪烁。
-- **厂商助手入口保留与鉴权加固**：保留并适配小布／超级小爱原界面对话接管与设置开关；独立厂商桥接逐请求校验真实调用 UID、Android 用户、预装包名与可信证书谱系，补齐原子门取消保护，同时维持 `AgentRuntimeService` 非导出同 UID 安全边界。
-- **系统集成与电源键优化**：补齐标准 `RoleManager` 默认数字助理请求入口与状态展示，修复 HyperOS 长按电源键重复唤起光效及开机默认助理被覆写问题；新增「运行期间保持屏幕常亮」开关。
-- **执行通知隔离与任务保活**：普通通知切换为独立工作线程有界合并队列（任务进度约 200ms 合并节拍，统一取消顺序）；活跃 Agent 任务、准备阶段 Root 路径与明确后台任务接入周期续期的 CPU 部分唤醒锁（120 秒获取 / 约 60 秒续期 / 结束即释放）。
+完整权限与机型说明见 [设备支持与权限边界](docs/ROOTLESS_SUPPORT.md)。
 
-### 六、构建优化与主要缺陷修复
+## 快速开始
 
-- **Release 优化与流式渲染节拍**：启用 R8 代码优化与资源裁剪，在完整保留全部原生库（`arm64-v8a`）与功能的前提下，将签名 APK 从调试版约 59.7 MB 缩减至 **28.1 MB**；专项保护 `TarUtils` 与 Commons IO 类规避 ART 软验证失败；流式 Markdown 解析按正文长度采用 48 / 80 / 120 ms 节拍合并以降低重排卡顿。
-- **重要修复**：
-  - 修复会话查找在异步结果分页与原文定位更新时，因 `LazyColumn` 重复 key 引发的崩溃。
-  - 修复编辑、重生成与创建分支对话时丢失未失效上下文压缩摘要的问题（并在手动压缩中保留 `conversation_history` 以维持前缀缓存）。
-  - 修复多轮思考耗时被后续轮次覆写及回放归零、UTF-8 分块读取游标未按实际输出字节推进、折叠项展开方向与跟底冲突、关闭默认思考后无法开启思考、`waitForText`/虚拟滚屏回退 `uiautomator dump`、无障碍百分比格式化模板（`%1$d%%。`）及全局浮窗拖动高度状态机与圆角投影外溢问题。
-- **范围同步精简**：同步上游移除 Kimi Code / Kimi Web 集成与旧 Gemini 系统化模块（**普通 Kimi API 与普通 Gemini / Vertex AI 路由完整保留**）。
+1. 从[定制版 Releases](https://github.com/Time-IU/Eta/releases) 下载安装 APK，在「模型提供商」配置 API Key（或登录 Codex / Grok 订阅）并添加模型。
+2. 打开「权限健康」页面按需授予系统与工具权限，并在系统中为 Eta 开启自启动与后台锁定。
+3. （可选）进入「Linux 工具环境」安装发行版与常用工具。
+4. （可选，Root / LSPosed 设备）授予 Eta Root 权限，并在 LSPosed 管理器中激活 Eta 模块、勾选对应作用域后重启手机。
 
----
+> **隐私提示**：任务所需的上下文、图片与工具结果会发送至你配置的模型服务；敏感工具与 MCP 的原始结果不会写入本地聊天记录，可导出对话；自动备份使用轻量 JSON，不提供全量 ZIP 还原。
 
-## 安装与验证边界
+## 更多文档
 
-### 获取安装包
+- [为什么做 Eta](docs/WHY_ETA.md)：项目初衷、手机 AI 生态观察与 Agentic OS 展望
+- [设备支持与权限边界](docs/ROOTLESS_SUPPORT.md)：免 Root / Root / LSPosed 能力范围与后台说明
+- [技术实现](docs/TECHNICAL.md)：设备工具、个人数据检索、浏览器、终端与系统集成
+- [Agent Runtime](docs/AGENT_RUNTIME.md)：Agent Loop、Provider、Steer、文件工具与断线恢复
+- [语音配置](docs/VOICE.md)：在线语音识别与语音播报配置
+- [角色功能](docs/CHARACTERS.md)：酒馆角色卡兼容、世界书与独立记忆
+- [HyperOS 系统入口](docs/HYPEROS_SYSTEM_ENTRY.md)：HyperOS 电源键与一圈即搜适配说明
+- [终端原生组件](docs/TERMINAL_NATIVE.md)：PTY 与 PRoot 原生组件构建方式
 
-- **唯一推荐版本**：[`v3.4.4-por-horizontal-regions`](https://github.com/Time-IU/Eta/releases/tag/v3.4.4-por-horizontal-regions)（附件 `Eta-v3.4.4-horizontal-regions.apk`）
-- **对应完整源码**：[同名版本标签](https://github.com/Time-IU/Eta/tree/v3.4.4-por-horizontal-regions)或该 Release 的源码归档；本页说明对应此版本，不代表全部应用代码已合并至 `main`。
-- **应用版本 / 包名**：`3.4.4+local.horizontal-regions` / `io.github.mangi.eta`（Android 13+，ARM64）
-- **文件大小 / SHA-256**：`28,152,665` 字节 / `cc14aded170ee6fa047ad47c3e6a72602baad6389ee79ba735feecc2f2b625df`
-- **定制签名证书指纹（SHA-256）**：`a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc`
+## 关于 PR 与贡献
 
-> **安装提醒**：本版沿用历史定制测试证书签名，**与上游官方原版签名不同**。升级前请先在应用内导出备份；切勿为绕过签名冲突直接卸载日用版本造成数据丢失。
+Eta Flow 特有的问题请到[本分支 Issues](https://github.com/Time-IU/Eta/issues)反馈，并附上版本、设备及复现步骤。确认是上游 Eta 的问题后，再到[上游 Issues](https://github.com/Mangi-11/Eta/issues)反馈。
 
-### 验证与已知边界
+## Star History
 
-- `3.4.4+local.horizontal-regions` 已通过本机离线单 worker Release 完整构建、V3 独立验签、429 项非签名载荷逐项核对、ZIP 完整性检查、设备端 ART 严格校验（`exit 0`）、6 项锁生命周期纯 JVM 单测、6 项 Gradle 定向单测及 8 项横滑／执行安全源码接线检查（扩展运行的两套旧导航检查 18 项中存在 6 失败 2 错误，已在基准提交 `0d734ad6` 复核为原有基线问题）。
-- **边界说明**：源码接线检查、单测与 ART 校验不能替代全机型、双主题、大字体短屏、WebView 触摸边界、多指手势与真实麦克风/Hook 环境下的完整实机回归；尚未对节省 Token 比例或帧率提升幅度做量化基准承诺。
+<p align="center">
+  <a href="https://www.star-history.com/#Mangi-11/Eta&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Mangi-11/Eta&type=Date&theme=dark">
+      <img src="https://api.star-history.com/svg?repos=Mangi-11/Eta&type=Date" alt="Eta Star History" width="800">
+    </picture>
+  </a>
+</p>
 
----
+## 参考与致谢
 
-## 开源许可、来源归属与社区声明
+- [Pi Coding Agent](https://github.com/earendil-works/pi)：Eta Agent Runtime 的核心参考，包括 Agent Loop、Tool Calling、steering 与 transcript 状态管理。
+- [OmniBot](https://github.com/omnimind-ai/OmniBot)：Android AI Agent 方向的参考项目。
+- [libxposed API](https://github.com/libxposed/api)：现代 Xposed API。
+- [Miuix](https://github.com/compose-miuix-ui/miuix)：UI 组件库。
 
-1. **主项目许可（GPL-3.0）**：本分支保留上游 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) 的提交历史、版权声明与根目录 [GNU General Public License v3.0](LICENSE)。
-2. **衍生整合与混合来源说明**：本分支整合了 [Oo0520/Eta-por](https://github.com/Oo0520/Eta-por) 的部分源码，其原仓库采用 `PolyForm Noncommercial License 1.0.0` 并附 `Required Notice: Copyright © 2026 蛮吉 (Mangi-11).`，对应原文与材料已随本仓库保留于 [`docs/custom/source-licenses/Eta-por-LICENSE.txt`](docs/custom/source-licenses/Eta-por-LICENSE.txt)。根目录 GPL-3.0 文本不覆盖或抹除独立第三方组件、模型或非商业条款文件的原有声明；**公开源代码与测试预发布不构成已完成混合来源合规审查或法律认证**，请勿用于任何商业分发。
-3. **第三方运行库与离线模型许可**：`transcribe.cpp / ggml`（MIT）、`sherpa-onnx`（Apache-2.0）、`ONNX Runtime`（MIT）、`vosk-android`（Apache-2.0）、`JNA`（Apache-2.0 OR LGPL-2.1-or-later）、`COUI`、`AndroidLiquidGlass`、`RaTeX`（MIT）、`Qwen3-ASR`（Apache-2.0）及 `SenseVoiceSmall`（FunASR Model Open Source License v1.1）等组件与可选模型各遵循其自身许可证与 NOTICE，详见 [`THIRD_PARTY.md`](THIRD_PARTY.md) 与 [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md)。
-4. **隐私与发布范围**：上述版本的源码归档按源码清单打包；签名私钥、API 与 OAuth 凭据、个人聊天记录、录音和离线模型权重均不属于应发布内容。本说明不构成对全部 Git 历史或旧发布归档的完整敏感信息审计结论。
-5. **问题反馈**：定制版本的使用与兼容性问题请优先提交至 [Time-IU/Eta Issues](https://github.com/Time-IU/Eta/issues) 并附机型、ROM 与复现步骤，勿向原上游仓库反馈定制分支特有问题。
+## 许可证
+
+Copyright © 2026 [蛮吉 (Mangi-11)](https://github.com/Mangi-11)
+
+本项目基于 GPL-3.0 开源，详情请参阅 [LICENSE](LICENSE)。
+
+<sub>社区：<a href="https://linux.do">LINUX DO</a></sub>
+
+## 定制基线：v3.4.4 Release 性能／精简测试版（历史记录）
+
+以下数字与验证结果仅适用于此前的非官方 COUI 统一版预览，不适用于当前合并。该预览保留现有功能与外观，将APK从59.7MB缩至28.1MB（约52.9%），并减少流式Markdown的重复完整解析。这里的Release是构建类型，发布仍为测试版。
+
+[构建](BUILD.md) · [第三方来源](THIRD_PARTY.md)
+
+- 保留COUI多级页面、弹层、液态玻璃输入栏、MIUIX与已有配置。
+- 采用R8代码优化／资源裁剪，不删语音引擎或功能；同步IO锁验证修复只限制三个类的优化。
+- JNI／命令入口及独立链接探针、签名、ART严格校验通过，不等同Hook激活或所有页面已实机验收。
+- 没有未经实测的CPU／FPS改善保证；升级前备份，签名不同于官方，不自动安装。
+
+基础能力来自Mangi-11/Eta，整合来源包括Oo0520/Eta-por；保留GPL、PolyForm与第三方适用材料，本次公开上传不等于混合来源许可审核完成或上游背书。原始完整构建输入归档、校验和和R8映射见Release附件。
