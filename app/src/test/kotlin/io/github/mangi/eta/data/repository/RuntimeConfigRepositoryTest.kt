@@ -1,6 +1,6 @@
 package io.github.mangi.eta.data.repository
 
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.CustomHeader
@@ -12,14 +12,51 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.SubagentModelIndex
+import io.github.mangi.eta.data.model.SubagentProfileDefault
+import io.github.mangi.eta.data.model.SubagentSettings
+import io.github.mangi.eta.data.model.subagentModelKey
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RuntimeConfigRepositoryTest {
+    @Test
+    fun lockedWakeNeverFallsBackFromExplicitOverlayModel() {
+        val global = OpenAiCompatibleProviderSetting(
+            id = "p", name = "Global", baseUrl = "https://example.invalid/v1",
+            models = listOf(Model("g", "global", "Global")),
+        )
+        val overlay = global.copy(id = "q", models = listOf(Model("o", "overlay", "Overlay")))
+        fun resolve(provider: OpenAiCompatibleProviderSetting) = RuntimeConfigRepository.resolveLockedWakeModel(
+            listOf(global, provider), "o", "p", "g",
+        )
+        assertEquals("overlay", resolve(overlay)?.model)
+        assertNull(resolve(overlay.copy(models = emptyList())))
+        assertNull(resolve(overlay.copy(isEnabled = false)))
+        assertNull(resolve(overlay.copy(models = listOf(overlay.models.single().copy(isEnabled = false)))))
+    }
+
+    @Test
+    fun lockedWakeWithoutOverrideRequiresExactGlobalSelection() {
+        val provider = OpenAiCompatibleProviderSetting(
+            id = "p", name = "Global", baseUrl = "https://example.invalid/v1",
+            models = listOf(Model("first", "first", "First"), Model("g", "global", "Global")),
+        )
+        fun resolve(providerId: String?, modelId: String?, overlay: String? = null) =
+            RuntimeConfigRepository.resolveLockedWakeModel(listOf(provider), overlay, providerId, modelId)
+        assertEquals("global", resolve("p", "g")?.model)
+        assertEquals("global", resolve("p", "g", " ")?.model)
+        assertNull(resolve("p", null))
+        assertNull(resolve("p", "missing"))
+        assertNull(resolve("other", "g"))
+        assertNull(resolve(null, "g"))
+    }
+
     @Test
     fun emptyProviderPromptStaysEmptyAcrossRuntimeSerialization() {
         val provider = OpenAiCompatibleProviderSetting(
@@ -223,4 +260,73 @@ class RuntimeConfigRepositoryTest {
         assertEquals(ReasoningEffort.LOW, explicitLow.reasoningEffort)
         assertEquals(true, explicitLow.thinkingEnabled)
     }
+
+    @Test
+    fun staleOrdinaryPreferenceFallsBackButExplicitOverridesNeverDo() {
+        val primary = AgentModelClient.ModelConfig(
+            providerId = "main", configuredModelId = "primary", baseUrl = "", apiKey = "", model = "main-api",
+            systemPrompt = "", subagentTools = true, terminalTools = false, reasoningEffort = ReasoningEffort.LOW,
+            reasoningCapabilities = ModelReasoningCapabilities(listOf(ReasoningEffort.LOW, ReasoningEffort.HIGH)),
+        )
+        val record = Model("record", "shared", "Secondary")
+        val a = OpenAiCompatibleProviderSetting("a", "A", "", models = listOf(record))
+        val b = a.copy(id = "b", isEnabled = false)
+        val index = SubagentModelIndex(listOf(a, b))
+        for (id in listOf("deleted", "shared", "record", subagentModelKey("b", "record"))) {
+            val settings = SubagentSettings(modelId = id)
+            val child = RuntimeConfigRepository.resolveSubagentConfig(primary, settings, index)
+            assertEquals("main", child.providerId)
+            assertEquals("primary", child.configuredModelId)
+            assertEquals(ReasoningEffort.LOW, child.effectiveReasoningEffort)
+            assertFalse(child.subagentTools)
+            assertFalse(child.terminalTools)
+            val failure = runCatching {
+                RuntimeConfigRepository.resolveSubagentConfig(primary, settings, index, overrideModelId = id)
+            }.exceptionOrNull()
+            assertEquals(IllegalArgumentException::class.java, failure?.javaClass)
+            val commanderFailure = runCatching {
+                RuntimeConfigRepository.resolveCommanderConfig(primary, SubagentProfileDefault(id), index)
+            }.exceptionOrNull()
+            assertEquals(IllegalArgumentException::class.java, commanderFailure?.javaClass)
+        }
+        val followed = RuntimeConfigRepository.resolveCommanderConfig(primary, SubagentProfileDefault(), index)
+        assertEquals("main", followed.providerId)
+        assertEquals(ReasoningEffort.LOW, followed.effectiveReasoningEffort)
+        val pinned = RuntimeConfigRepository.resolveCommanderConfig(
+            primary, SubagentProfileDefault(subagentModelKey("a", "record")), index,
+        )
+        assertEquals("a", pinned.providerId)
+        assertEquals(primary.subagentTools, pinned.subagentTools)
+        assertFalse(pinned.terminalTools)
+        val selected = RuntimeConfigRepository.resolveSubagentConfig(
+            primary, SubagentSettings(modelId = "missing"), index, overrideModelId = subagentModelKey("a", "record"),
+        )
+        assertEquals("a", selected.providerId)
+        assertFalse(selected.subagentTools)
+        assertFalse(selected.terminalTools)
+    }
+
+    @Test
+    fun legacyAndGranularSubagentSettingsRoundTripTogether() {
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val legacy = json.decodeFromString<io.github.mangi.eta.data.model.SubagentSettings>(
+            """{"modelId":"saved-internal-model","reasoningEffort":"high","allowedModelIds":["api-model"]}""",
+        )
+        assertEquals("saved-internal-model", legacy.modelId)
+        assertEquals(ReasoningEffort.HIGH, legacy.resolvedReasoningEffort)
+        assertEquals(listOf("api-model"), legacy.effectiveGrants.map { it.modelId })
+        assertEquals(8, legacy.maxParallel)
+        val configured = legacy.copy(maxParallel = 3, maxRounds = 12, failureAbortThreshold = 2,
+            allowModelSelection = true,
+            allowedGrants = listOf(io.github.mangi.eta.data.model.SubagentModelGrant("chosen-api", listOf("low", "high"))),
+            profileDefaults = mapOf("coder" to io.github.mangi.eta.data.model.SubagentProfileDefault("chosen-api", "low")))
+        val restored = json.decodeFromString<io.github.mangi.eta.data.model.SubagentSettings>(
+            json.encodeToString(io.github.mangi.eta.data.model.SubagentSettings.serializer(), configured))
+        assertEquals(configured, restored)
+        assertEquals("saved-internal-model", restored.modelId)
+        assertEquals(listOf("chosen-api"), restored.effectiveGrants.map { it.modelId })
+        assertEquals(listOf("low", "high"), restored.effectiveGrants.single().allowedEfforts)
+        assertEquals("low", restored.profileDefaults.getValue("coder").effort)
+    }
+
 }

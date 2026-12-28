@@ -1,0 +1,22 @@
+<resources>
+    <string name="markdown_gallery_invalid">图片网格数据无效</string>
+    <string name="markdown_gallery_image">图片</string>
+    <string name="markdown_gallery_load">加载图片</string>
+    <string name="markdown_gallery_unavailable">可信附件不可用</string>
+    <string name="markdown_gallery_save">保存</string>
+    <string name="markdown_gallery_share">分享</string>
+    <string name="markdown_doc_invalid">文档数据无效</string>
+    <string name="markdown_doc_export">导出 Markdown</string>
+    <string name="markdown_doc_save">保存本地副本</string>
+    <string name="markdown_doc_saved">已保存本地副本</string>
+    <string name="markdown_doc_storage_failed">无法读取或保存本地副本</string>
+    <string name="markdown_doc_edit_invalid">请输入标题，并将文档控制在大小限制内</string>
+    <string name="markdown_doc_preview">预览</string>
+    <string name="markdown_doc_hide_preview">隐藏预览</string>
+    <string name="markdown_doc_export_failed">无法导出 Markdown</string>
+    <string name="markdown_gallery_loading">正在加载图片…</string>
+    <string name="markdown_gallery_retry">图片加载失败，点击重试</string>
+    <string name="markdown_gallery_open_preview">查看大图</string>
+    <string name="markdown_gallery_close_preview">关闭</string>
+    <string name="markdown_gallery_file_error">无法保存或分享图片。</string>
+</resources>

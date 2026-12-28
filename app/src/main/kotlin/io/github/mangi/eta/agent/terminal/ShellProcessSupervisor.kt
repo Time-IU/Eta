@@ -6,6 +6,11 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import io.github.mangi.eta.agent.terminal.linux.AndroidBusyBox
+import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.ProotCommandBuilder
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMount
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
 
 /** 负责 Shell 进程的启动接纳、所有权识别、进程树终止与回收。 */
 internal class ShellProcessSupervisor(
@@ -201,6 +206,7 @@ internal class ShellProcessSupervisor(
                 },
                 command = managedCommand,
                 sharedMounts = linuxSharedMounts,
+                interactivePty = pty && command == null,
                 termType = if (pty) PTY_TERM_TYPE else "dumb",
             )
         }
@@ -287,12 +293,17 @@ internal class ShellProcessSupervisor(
         command: String?,
         sharedMounts: List<SharedFolderMount> = emptyList(),
         termType: String = "dumb",
+        interactivePty: Boolean = false,
     ): String {
         if (LinuxEnvironmentPaths.backendOf(rootfsPath) == LinuxExecutionBackend.PROOT) {
-            return ProotCommandBuilder.payload(rootfsPath, command, sharedMounts, termType)
+            return ProotCommandBuilder.payload(rootfsPath, command, sharedMounts, termType, interactivePty = interactivePty)
         }
         val rootfs = shellQuote(rootfsPath)
-        val mode = if (command == null) "session" else "command"
+        val mode = when {
+            command != null -> "command"
+            interactivePty -> "interactive"
+            else -> "session"
+        }
         val payload = shellQuote(command.orEmpty())
         // name 经 SharedFolderMounts 校验只含 [A-Za-z0-9._-]，可安全拼进双引号路径。
         val mountsBlock = sharedMounts.joinToString("\n") { mount ->
@@ -304,12 +315,17 @@ internal class ShellProcessSupervisor(
             eta_busybox=${'$'}2
             eta_mode=${'$'}3
             eta_payload=${'$'}4
+            eta_fail_mount() {
+              printf 'ETA_LINUX_MOUNT_FAILED:%s\n' "${'$'}1" >&2
+              exit 125
+            }
             eta_mount_required() {
               eta_source=${'$'}1
               eta_target=${'$'}2
               eta_options=${'$'}3
-              "${'$'}eta_busybox" mkdir -p "${'$'}eta_target" || exit 125
-              "${'$'}eta_busybox" mount -o "${'$'}eta_options" "${'$'}eta_source" "${'$'}eta_target" || exit 125
+              eta_stage=${'$'}4
+              "${'$'}eta_busybox" mkdir -p "${'$'}eta_target" || eta_fail_mount "${'$'}{eta_stage}_mkdir"
+              "${'$'}eta_busybox" mount -o "${'$'}eta_options" "${'$'}eta_source" "${'$'}eta_target" || eta_fail_mount "${'$'}{eta_stage}_mount"
             }
             eta_mount_optional() {
               eta_source=${'$'}1
@@ -318,16 +334,20 @@ internal class ShellProcessSupervisor(
               "${'$'}eta_busybox" mkdir -p "${'$'}eta_target" 2>/dev/null || return 0
               "${'$'}eta_busybox" mount -o "${'$'}eta_options" "${'$'}eta_source" "${'$'}eta_target" 2>/dev/null || true
             }
-            "${'$'}eta_busybox" mount -t proc proc "${'$'}eta_rootfs/proc" || exit 125
-            eta_mount_required /dev "${'$'}eta_rootfs/dev" rbind
+            # Make the chroot root visible in /proc/mounts before attaching child mounts.
+            "${'$'}eta_busybox" mount -o bind "${'$'}eta_rootfs" "${'$'}eta_rootfs" || eta_fail_mount rootfs_mount
+            "${'$'}eta_busybox" mkdir -p "${'$'}eta_rootfs/proc" || eta_fail_mount proc_mkdir
+            "${'$'}eta_busybox" mount -t proc proc "${'$'}eta_rootfs/proc" || eta_fail_mount proc_mount
+            eta_mount_required /dev "${'$'}eta_rootfs/dev" rbind dev
             eta_mount_optional /sys "${'$'}eta_rootfs/sys" rbind
             if [ -d /storage/emulated/0 ]; then
               eta_mount_optional /storage/emulated/0 "${'$'}eta_rootfs/storage/emulated/0" bind
             fi
-            [ -d /data/local/tmp ] || exit 125
-            eta_mount_required /data/local/tmp "${'$'}eta_rootfs/data/local/tmp" bind
-            "${'$'}eta_busybox" mkdir -p /data/local/tmp/eta || exit 125
-            eta_mount_required /data/local/tmp/eta "${'$'}eta_rootfs/workspace" bind
+            [ -d /data/local/tmp ] || eta_fail_mount local_tmp_mkdir
+            eta_mount_required /data/local/tmp "${'$'}eta_rootfs/data/local/tmp" bind local_tmp
+            "${'$'}eta_busybox" mkdir -p /data/local/tmp/eta || eta_fail_mount workspace_mkdir
+            eta_mount_required /data/local/tmp/eta "${'$'}eta_rootfs/workspace" bind workspace
+
         """.trimIndent()
         val innerScriptTail = """
             if [ "${'$'}eta_mode" = command ]; then
@@ -344,18 +364,26 @@ internal class ShellProcessSupervisor(
                 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
                 /bin/sh -lc "${'$'}eta_payload"
             fi
+            eta_shell=/bin/sh
+            if [ "${'$'}eta_mode" = interactive ]; then
+              if [ -x "${'$'}eta_rootfs/bin/bash" ] || [ -h "${'$'}eta_rootfs/bin/bash" ]; then
+                eta_shell=/bin/bash
+              elif [ -x "${'$'}eta_rootfs/usr/bin/bash" ] || [ -h "${'$'}eta_rootfs/usr/bin/bash" ]; then
+                eta_shell=/usr/bin/bash
+              fi
+            fi
             if [ -x "${'$'}eta_rootfs/usr/bin/env" ]; then
               exec "${'$'}eta_busybox" chroot "${'$'}eta_rootfs" /usr/bin/env -i \
-                HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType \
+                HOME=/root USER=root LOGNAME=root SHELL="${'$'}eta_shell" TERM=$termType \
                 LANG=C.UTF-8 LC_ALL=C.UTF-8 \
                 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-                /bin/sh
+                "${'$'}eta_shell"
             fi
             exec "${'$'}eta_busybox" chroot "${'$'}eta_rootfs" /bin/busybox env -i \
-              HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=$termType \
+              HOME=/root USER=root LOGNAME=root SHELL="${'$'}eta_shell" TERM=$termType \
               LANG=C.UTF-8 LC_ALL=C.UTF-8 \
               PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-              /bin/sh
+              "${'$'}eta_shell"
         """.trimIndent()
         val innerScript = if (mountsBlock.isEmpty()) {
             "$innerScriptHead\n$innerScriptTail"

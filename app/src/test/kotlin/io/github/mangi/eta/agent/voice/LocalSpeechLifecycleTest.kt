@@ -1,5 +1,10 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.agent.voice.asr.SpeechInputController
+import io.github.mangi.eta.agent.voice.asr.SpeechTranscriptRefiner
+import io.github.mangi.eta.agent.voice.audio.OverlayPause
+import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
+import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 import android.app.Application
 import android.os.Looper
 import io.github.mangi.eta.data.model.AsrProvider
@@ -38,7 +43,7 @@ class LocalSpeechLifecycleTest {
         context = RuntimeEnvironment.getApplication(), scope = scope, automaticEndpoint = automatic,
         beforeCapture = { before++; beforeHook() }, afterCapture = { after++ },
         refiner = SpeechTranscriptRefiner(loadConfig = { refineCalls++; error("Offline must not refine") }),
-        createRecorder = { FakeCapture().also(captures::add) },
+        pcmRecorder = { _, pause, onPause -> FakeCapture(pause, onPause).also(captures::add) },
         recognizeStream = { _, _, _, _, _, _, _ -> error("Offline must not use cloud stream") },
         recognizeFile = { _, _, _, _, _ -> error("Offline must not upload a file") },
         recognizeOffline = { _, _, _, _, _, _ -> error("Qwen must not silently use NCNN") },
@@ -59,6 +64,28 @@ class LocalSpeechLifecycleTest {
 
     @After fun close() {
         controllers.forEach { it.cancel() }; scope.cancel(); idle()
+    }
+
+    @Test fun legacyProfilesDefaultToUnifiedAndChangesInvalidateRounds() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("eta_speaker_filter", 0)
+        try {
+            for (profile in listOf("RELAXED", "BALANCED", "STRICT")) {
+                prefs.edit().putString("strictness", profile).putString("strictness_v2", profile)
+                    .putBoolean("enabled", true).apply()
+                assertEquals(SpeakerThresholds(false, 40, 40, 45), SpeakerFilter.thresholds(app))
+            }
+            val revision = SpeakerFilter.revision.value
+            SpeakerFilter.setThresholds(app, SpeakerThresholds(true, 37, 19, 71))
+            val split = SpeakerThresholds(true, 37, 20, 70)
+            assertEquals(split, SpeakerFilter.thresholds(app))
+            SpeakerFilter.setThresholds(app, split.copy(independent = false))
+            assertEquals(split.copy(independent = false), SpeakerFilter.thresholds(app))
+            SpeakerFilter.setThresholds(app, split)
+            assertEquals(revision + 3, SpeakerFilter.revision.value)
+            assertTrue(SpeakerFilter.enabled(app))
+            assertEquals("STRICT", prefs.getString("strictness_v2", null))
+        } finally { prefs.edit().clear().apply() }
     }
 
     @Test fun beforeCaptureCancellationRejectsStaleBeginWithoutMicOrDelivery() {
@@ -128,6 +155,74 @@ class LocalSpeechLifecycleTest {
         assertFalse(c.state.value.active)
         assertEquals(0, refineCalls)
         assertEquals(before, after)
+    }
+
+    @Test fun lockedRawPauseStopsAtConfiguredSilenceAndDeliversOnlyAfterEof() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1500), localOnly = true)
+        idle()
+        val request = requests.single()
+        val reader = scope.launch {
+            for (frame in request.frames) Unit
+            request.result.complete("锁屏指令")
+        }
+        request.begin(); idle()
+        val capture = captures.single()
+        capture.raw(1500, 160); capture.raw(480, 100); capture.raw(1400, 160)
+        capture.raw(0, 1480); idle()
+        assertFalse(capture.finished)
+        assertTrue(results.isEmpty())
+        capture.raw(0, 20); idle()
+        assertTrue(capture.finished)
+        assertTrue(reader.isCompleted)
+        assertEquals(listOf("锁屏指令"), results)
+        assertFalse(c.state.value.active)
+        assertEquals(1, after)
+    }
+
+    @Test fun rawFallbackExcludesNonWakeLocalManualHoldAndDisabledSilence() {
+        fun checkDisabled(local: Boolean = true, automatic: Boolean = true, held: Boolean = false, ms: Int = 1000) {
+            val c = controller(automatic)
+            c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = ms),
+                holdToTalk = held, localOnly = local)
+            idle()
+            assertNull(captures.last().pause)
+            c.cancel(); idle()
+        }
+        checkDisabled(local = false)
+        checkDisabled(automatic = false)
+        checkDisabled(held = true)
+        checkDisabled(ms = 0)
+    }
+
+    @Test fun lockedPauseCannotDeliverAfterPermissionRevocationDuringDecode() {
+        var allowed = true
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), captureAllowed = { allowed }, localOnly = true)
+        idle()
+        val request = requests.single()
+        request.begin(); idle()
+        captures.single().onPause(); idle()
+        assertTrue(captures.single().finished)
+        allowed = false
+        request.result.complete("禁止交付"); idle()
+        assertTrue(results.isEmpty())
+        assertFalse(c.state.value.active)
+    }
+
+    @Test fun lockedRawPauseWithSpeakerFilterBuffersBeforeRecognition() {
+        val app = RuntimeEnvironment.getApplication()
+        SpeakerFilter.setEnabled(app, true)
+        try {
+            val c = controller(automatic = true)
+            c.start(SpeechSettings(asr = AsrProvider.LOCAL), localOnly = true)
+            idle()
+            assertNotNull(captures.single().pause)
+            assertTrue(captures.single().started)
+            assertTrue(requests.isEmpty())
+            assertTrue(results.isEmpty())
+            c.cancel(); idle()
+        } finally { SpeakerFilter.setEnabled(app, false) }
     }
 
     @Test fun cancelLoadingRejectsLateBeginPreviewAndResult() {
@@ -217,7 +312,16 @@ class LocalSpeechLifecycleTest {
         val result = CompletableDeferred<String>()
         var ended = false
     }
-    private class FakeCapture : SpeechAudioCapture {
+    private class FakeCapture(
+        val pause: OverlayPause? = null,
+        val onPause: () -> Unit = {},
+    ) : SpeechAudioCapture {
+        // Exercise the recorder-side fallback independently of the shared frame detector.
+        fun raw(level: Int, ms: Int) {
+            val detector = requireNotNull(pause)
+            repeat(ms * 16) { if (detector.sample(level.toDouble())) onPause() }
+        }
+
         override val frames = Channel<ByteArray>(10)
         private val stopped = CompletableDeferred<Unit>()
         var started = false

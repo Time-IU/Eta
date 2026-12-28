@@ -127,3 +127,10 @@ a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc
 上游 workflow 保留未改；fork 若启用其 main/tag 构建，发布 job 会要求 fork 自己的签名 Secrets。这不表示上游作者的 Secrets 会传给 fork，也不表示本文已经触发或完成任何远程构建。
 
 公开分发修改后的 APK 时应同时提供与之对应的源码版本、必要构建材料及第三方许可说明，按项目和各组件许可证处理。不能只提供上游原仓库链接，却省略实际修改。
+
+## Linux 工具环境：构建组件来源
+
+- Gradle 9.9.2：应用直接下载 Gradle 官方 `-bin.zip`，校验固定的字节数和 SHA-256 后才解包到 `/workspace/gradle-9.9.2`。已有同名目录原样保留。
+- Android SDK：应用提供 Google 的 [sdkmanager 指南](https://developer.android.com/tools/sdkmanager)。如已按指南配置命令行工具，可从 Linux 环境执行 `sdkmanager --sdk_root=/workspace/eta-sdk-37.2 'platforms;android-37.2'`，在工具提示时自行审阅许可，再按项目需要补装 Build Tools 等包。官方 SDK 平台包不是 Eta 的本地 TAR 备份，也不会替代构建所需的 ARM64 原生 AAPT2。
+- ARM64 AAPT2、Gradle 依赖缓存和本地 Maven 仓库：没有把未经核验的整包做成在线下载。可继续导入匹配的本地备份；在线开发时，项目依赖应从其声明的 Maven 源解析，不能把重新解析的依赖等同于已有的离线缓存快照。
+- 五项原有本地备份均支持单独导入，仍按各自固定的 TAR SHA-256 校验。JDK 25 单独安装。

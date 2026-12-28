@@ -16,6 +16,9 @@ internal sealed interface AgentOverlayStatus {
     data object RunFailed : AgentOverlayStatus
     data object GeneratingAnswer : AgentOverlayStatus
     data object Stopping : AgentOverlayStatus
+
+    /** 胶囊常驻但当前没有任务在跑时显示。 */
+    data object Idle : AgentOverlayStatus
     data object Paused : AgentOverlayStatus
     data object Continuing : AgentOverlayStatus
     data object Finishing : AgentOverlayStatus
@@ -42,19 +45,21 @@ internal fun AgentOverlayStatus.localizedText(resources: Resources): String = wh
     AgentOverlayStatus.Finishing -> resources.getString(R.string.overlay_finishing)
     AgentOverlayStatus.ContinuationUnavailable -> resources.getString(R.string.overlay_continuation_unavailable)
     AgentOverlayStatus.Stopped -> resources.getString(R.string.overlay_stopped)
+    AgentOverlayStatus.Idle -> "空闲 · 等待任务"
 }
 
 @Composable
 internal fun toolDisplayName(name: String): String = toolDisplayName(LocalResources.current, name)
 
 internal fun toolDisplayName(resources: Resources, name: String): String {
-    val resource = toolDisplayNameResource(name) ?: return io.github.mangi.eta.agent.model.AgentPhoneToolCatalog.entries.firstOrNull { it.name == name }?.title
+    val resource = toolDisplayNameResource(name) ?: return io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog.entries.firstOrNull { it.name == name }?.title
         ?: io.github.mangi.eta.agent.context.PersonalSearchTools.searches.firstOrNull { it.name == name }?.title ?: name
     return resources.getString(resource)
 }
 
 @StringRes
 internal fun toolDisplayNameResource(name: String): Int? = when (name) {
+    "virtual_screen" -> R.string.tool_virtual_screen
     "observe_screen" -> R.string.tool_observe_screen
     "release_gui" -> R.string.tool_release_gui
     "present_to_user" -> R.string.tool_present_to_user
@@ -80,10 +85,12 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "open_system_panel" -> R.string.tool_open_system_panel
     "search_apps" -> R.string.tool_search_apps
     "launch_app" -> R.string.tool_launch_app
+    "lingscreen_open_app" -> R.string.tool_lingscreen_open_app
     "open_uri" -> R.string.tool_open_uri
     "browser_use" -> R.string.tool_browser_use
     "web_search" -> R.string.tool_web_search
     "fetch_url" -> R.string.tool_fetch_url
+    "generate_image" -> R.string.tool_generate_image
     "terminal" -> R.string.tool_terminal
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon
@@ -98,6 +105,8 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "list_directory" -> R.string.tool_list_directory
     "memory_get" -> R.string.tool_memory_get
     "memory_write" -> R.string.tool_memory_write
+    "subagent" -> R.string.tool_subagent
+    "subagent_profile" -> R.string.tool_subagent_profile
     "set_alarm" -> R.string.tool_set_alarm
     "set_timer" -> R.string.tool_set_timer
     "device_status" -> R.string.tool_device_status

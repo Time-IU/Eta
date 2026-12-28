@@ -1,5 +1,9 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.agent.voice.asr.SpeechInputController
+import io.github.mangi.eta.agent.voice.asr.SpeechTranscriptRefiner
+import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
+import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 import android.app.Application
 import android.os.Looper
 import io.github.mangi.eta.data.model.AsrProvider

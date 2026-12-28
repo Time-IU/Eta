@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_reply_note">Optional spoken wake reply. Select your own speech only, without music or the wake phrase. Choose a mono 16-bit PCM WAV from internal shared storage, no longer than 2 seconds (up to 192,044 bytes).</string>
+    <string name="wake_reply_choose">Choose my speech recording</string>
+    <string name="wake_reply_replace">Replace spoken wake reply</string>
+    <string name="wake_reply_remove">Remove spoken wake reply</string>
+    <string name="wake_reply_invalid">Could not use this recording. Pick a supported local WAV and grant read access.</string>
+    <string name="wake_reply_builtin">Spoken wake reply</string>
+    <string name="wake_reply_builtin_note">Says “我在” or “在呢” using an installed offline Chinese system voice, then listens. No recording needed.</string>
+    <string name="wake_reply_here">我在</string>
+    <string name="wake_reply_listening">在呢</string>
+</resources>

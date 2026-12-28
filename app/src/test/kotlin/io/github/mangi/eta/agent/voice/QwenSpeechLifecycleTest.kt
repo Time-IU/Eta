@@ -1,7 +1,12 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.agent.voice.asr.SpeechInputController
+import io.github.mangi.eta.agent.voice.asr.SpeechTranscriptRefiner
+import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
+import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 import android.app.Application
 import android.os.Looper
+import java.time.Duration
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.QwenSpeechConfig
 import io.github.mangi.eta.data.model.SpeechSettings
@@ -79,6 +84,38 @@ class QwenSpeechLifecycleTest {
         assertEquals(0, refineCalls)
         assertEquals(1, after)
         assertFalse(c.state.value.active)
+    }
+
+    @Test fun wakeGuardDeniesCaptureWhenProviderBecomesReadyAfterRelock() {
+        val c = controller(automatic = true)
+        var unlocked = true
+        c.start(SpeechSettings(asr = AsrProvider.QWEN3_LOCAL), captureAllowed = WakeCaptureGuard { unlocked })
+        idle()
+        val request = requests.single()
+        unlocked = false
+        request.begin(); idle()
+        assertFalse(captures.single().started)
+        assertEquals(0, before)
+        assertTrue(request.ended)
+        assertTrue(results.isEmpty())
+    }
+
+    @Test fun wakeGuardCancelsRunningCaptureWithoutWaitingForProviderOrFrames() {
+        val c = controller(automatic = true)
+        var authorized = true
+        c.start(SpeechSettings(asr = AsrProvider.QWEN3_LOCAL), captureAllowed = WakeCaptureGuard { authorized })
+        idle()
+        val request = requests.single()
+        request.begin(); idle()
+        val capture = captures.single()
+        assertTrue(capture.started)
+        authorized = false
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(WAKE_REVOCATION_POLL_MS))
+        assertTrue(capture.finished)
+        assertTrue(request.ended)
+        assertFalse(c.state.value.active)
+        assertEquals(1, after)
+        assertTrue(results.isEmpty())
     }
 
     @Test fun onlyAutomaticNonHoldEnablesEndpointAndEndpointFinishesCapture() {

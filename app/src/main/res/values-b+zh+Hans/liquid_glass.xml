@@ -1,0 +1,14 @@
+<resources>
+    <string name="appearance_start_new_chat">冷启动打开新会话</string>
+    <string name="appearance_start_new_chat_summary">从桌面图标冷启动时进入空白会话，保留历史会话</string>
+    <string name="appearance_home_glass">主页液态玻璃</string>
+    <string name="appearance_home_glass_summary">控制聊天输入栏和支持的弹窗，需要开启模糊并支持硬件加速</string>
+    <string name="appearance_title_glass">首页顶栏标题玻璃</string>
+    <string name="appearance_title_glass_summary">单独控制首页标题，需要开启模糊并支持硬件加速</string>
+    <string name="settings_search_appearance">外观主题 · 标题玻璃 · 主页液态玻璃 · 冷启动</string>
+    <string name="settings_search_diagnostics">诊断中心 · 崩溃日志</string>
+    <string name="prompt_field_too_long">单项最多 %1$d 字，未替换原文</string>
+    <string name="prompt_over_limit_title">提示词字段过长</string>
+    <string name="prompt_over_limit_hint">每项最多 %1$d 字。</string>
+    <string name="prompt_import_error">无法导入预设，请检查格式、单包 512 KB 和每项 20000 字限制。</string>
+</resources>

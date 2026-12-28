@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_mermaid_title">Mermaid diagram</string>
+    <string name="markdown_mermaid_show">Preview Mermaid</string>
+    <string name="markdown_mermaid_hide">Hide preview</string>
+    <string name="markdown_mermaid_fullscreen">Full screen</string>
+    <string name="markdown_mermaid_close">Close</string>
+    <string name="markdown_mermaid_loading">Rendering diagram…</string>
+    <string name="markdown_mermaid_error">Could not preview the diagram. You can still view or copy the source.</string>
+    <string name="markdown_mermaid_input_error">The diagram is empty or exceeds the preview size limit. You can still view or copy the source.</string>
+</resources>

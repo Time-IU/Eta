@@ -2,6 +2,13 @@ package io.github.mangi.eta.agent.terminal
 
 import java.io.File
 import org.json.JSONObject
+import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMount
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
+import io.github.mangi.eta.agent.terminal.linux.linuxApkAnalysisReady
+import io.github.mangi.eta.agent.terminal.linux.linuxPackageProfileReady
 
 /** 同一次运行固定目录和 Linux 环境；Android 默认身份根据已确认的授权选择。 */
 internal data class TerminalExecutionContext(
@@ -32,9 +39,11 @@ internal data class TerminalExecutionContext(
     val linuxReady: Boolean
         get() = LinuxEnvironmentPaths.rootfsReady(linuxRootfsPath)
 
+    /** 常用工具（curl/git/jq/rg/fd/sqlite3/wget/ps 等）是否已安装，供提示词说明。 */
     val linuxCommonToolsReady: Boolean
         get() = AlpineEnvironmentPaths.commonToolsReady(linuxRootfsPath)
 
+    /** 已安装的可选组件（python/node/ssh/kimi/apk_analysis 等）。 */
     val linuxInstalledProfiles: List<String>
         get() {
             if (!linuxReady || linuxRootfsPath.isNullOrBlank()) return emptyList()

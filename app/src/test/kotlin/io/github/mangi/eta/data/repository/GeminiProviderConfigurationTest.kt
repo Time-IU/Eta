@@ -1,12 +1,18 @@
 package io.github.mangi.eta.data.repository
 
+import io.github.mangi.eta.agent.model.provider.gemini.GeminiInteractionsProvider
+import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
+import io.github.mangi.eta.agent.model.provider.gemini.VertexGenerateContentProvider
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.CustomProviderSetting
+import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.withModels
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -14,9 +20,10 @@ import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.BuiltinProviders
-import io.github.mangi.eta.ui.pages.providers.ProviderConfigDraft
-import io.github.mangi.eta.ui.pages.providers.providerAccountAuthMode
-import io.github.mangi.eta.ui.pages.providers.toProvider
+import io.github.mangi.eta.ui.screens.providers.ProviderConfigDraft
+import io.github.mangi.eta.ui.screens.providers.providerAccountAuthMode
+import io.github.mangi.eta.ui.screens.providers.toProvider
+import io.github.mangi.eta.ui.screens.providers.withGeminiEndpointMode
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
@@ -30,11 +37,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import io.github.mangi.eta.data.repository.backup.EtaBackupDocument
+import io.github.mangi.eta.data.repository.backup.EtaBackupRepository
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [36])
 class GeminiProviderConfigurationTest {
     private val context = RuntimeEnvironment.getApplication()
@@ -112,16 +121,18 @@ class GeminiProviderConfigurationTest {
     }
 
     @Test
-    fun carbonUpgradePreservesExistingModelAndDoesNotRestoreDeletedPresets() = runBlocking {
-        val carbon = Model(id = "existing-carbon", modelId = "gemini-4-carbon", displayName = "我的 Carbon",
+    fun neonAndHydrogenUpgradePreservesExistingModelsAndDoesNotRestoreDeletedPresets() = runBlocking {
+        val neon = Model(id = "existing-neon", modelId = "gemini-4-neon", displayName = "我的 Neon",
             contextWindowOverride = 200_000)
         val provider = requireNotNull(BuiltinProviders.providerById(BuiltinProviders.GEMINI_ID))
-            .withModels(listOf(carbon))
+            .withModels(listOf(neon))
         ProviderRepository.addProvider(provider)
-        SettingsDataStore.setOfficialModelCatalogRevision(4)
+        SettingsDataStore.setOfficialModelCatalogRevision(5)
         ProviderRepository.ensureBuiltInsMerged()
-        assertEquals(listOf(carbon), requireNotNull(ProviderRepository.providerById(provider.id)).models)
-        assertEquals(5, SettingsDataStore.officialModelCatalogRevision())
+        val stored = requireNotNull(ProviderRepository.providerById(provider.id)).models
+        assertEquals(neon, stored.first { it.modelId == "gemini-4-neon" })
+        assertEquals(setOf("gemini-4-neon", "gemini-4-hydrogen"), stored.mapTo(mutableSetOf()) { it.modelId })
+        assertEquals(6, SettingsDataStore.officialModelCatalogRevision())
     }
 
     @Test
@@ -136,12 +147,15 @@ class GeminiProviderConfigurationTest {
         ProviderRepository.ensureBuiltInsMerged()
         val providers = ProviderRepository.allProviders()
         assertEquals(source, providers.first())
-        assertTrue(providers.last() is GeminiProviderSetting)
-        assertEquals(BuiltinProviders.GEMINI_ID, providers.last().id)
+        val gemini = providers.single { it.id == BuiltinProviders.GEMINI_ID }
+        assertTrue(gemini is GeminiProviderSetting)
+        assertEquals(BuiltinProviders.GEMINI_ID, gemini.id)
         assertEquals(source.id, SettingsDataStore.settings().selectedProviderId)
         assertEquals(source.models.single().id, SettingsDataStore.settings().selectedModelId)
-        assertEquals(4, providers.last().models.size)
-        assertTrue(providers.last().models.any { it.modelId == "gemini-4-carbon" })
+        assertEquals(6, gemini.models.size)
+        assertTrue(gemini.models.any { it.modelId == "gemini-4-neon" })
+        assertTrue(gemini.models.any { it.modelId == "gemini-4-hydrogen" })
+        assertTrue(gemini.models.any { it.modelId == "gemini-4-carbon" })
     }
 
     @Test
@@ -154,8 +168,67 @@ class GeminiProviderConfigurationTest {
         val updated = draft.toProvider(source)
         assertTrue(updated is GeminiProviderSetting)
         assertEquals(draft, ProviderConfigDraft.from(updated))
-        assertEquals("", draft.endpointMode)
+        assertEquals(GeminiEndpointMode.AI_STUDIO, draft.endpointMode)
         assertNull(providerAccountAuthMode(updated))
+
+        val switchedVertex = ProviderConfigDraft.from(source).withGeminiEndpointMode(GeminiEndpointMode.VERTEX_AI)
+        assertEquals(GeminiEndpointMode.VERTEX_AI, switchedVertex.endpointMode)
+        assertEquals(GeminiProviderSetting.DEFAULT_VERTEX_BASE_URL, switchedVertex.baseUrl)
+        assertEquals(GeminiProviderSetting.DEFAULT_VERTEX_LOCATION, switchedVertex.vertexLocation)
+
+        val customProxySwitched = draft.withGeminiEndpointMode(GeminiEndpointMode.VERTEX_AI)
+        assertEquals("https://proxy.example/v1beta", customProxySwitched.baseUrl)
+    }
+
+    @Test
+    fun vertexConfigurationPersistsRoutesThroughClientFactoryAndRoundTripsWireAndBackup() = runBlocking {
+        val model = Model(id = "vertex-neon", modelId = "gemini-4-neon", displayName = "Gemini 4 Neon")
+        val vertex = GeminiProviderSetting(
+            id = "vertex-provider",
+            name = "Vertex AI",
+            baseUrl = GeminiProviderSetting.DEFAULT_VERTEX_BASE_URL,
+            apiKey = "AQ.fixture-key",
+            endpointMode = GeminiEndpointMode.VERTEX_AI,
+            vertexProject = "my-gcp-project",
+            vertexLocation = "us-central1",
+            hostedWebSearchEnabled = true,
+            models = listOf(model),
+        )
+        ProviderRepository.addProvider(vertex)
+        val stored = requireNotNull(ProviderRepository.providerById(vertex.id)) as GeminiProviderSetting
+        assertTrue(stored.isVertexAi)
+        assertEquals("my-gcp-project", stored.vertexProject)
+        assertEquals("us-central1", stored.vertexLocation)
+
+        val config = RuntimeConfigRepository.buildRuntimeConfig(stored, stored.models.single())
+        assertEquals(GeminiEndpointMode.VERTEX_AI, config.geminiEndpointMode)
+        assertEquals("my-gcp-project", config.vertexProject)
+        assertEquals("us-central1", config.vertexLocation)
+        assertEquals(VertexGenerateContentProvider, ProviderClientFactory.getClient(config))
+        assertEquals(
+            GeminiInteractionsProvider,
+            ProviderClientFactory.getClient(config.copy(geminiEndpointMode = GeminiEndpointMode.AI_STUDIO)),
+        )
+
+        val wireRequest = AgentRuntimeWire.RunRequest(
+            runId = "run-vertex",
+            prompt = "hi",
+            config = config,
+            images = emptyList(),
+        )
+        val roundTripped = AgentRuntimeWire.runRequestFromBundle(AgentRuntimeWire.toBundle(wireRequest, emptyList()))
+        assertEquals(GeminiEndpointMode.VERTEX_AI, roundTripped.config.geminiEndpointMode)
+        assertEquals("my-gcp-project", roundTripped.config.vertexProject)
+        assertEquals("us-central1", roundTripped.config.vertexLocation)
+
+        val output = ByteArrayOutputStream()
+        EtaBackupRepository.export(context, output)
+        ProviderRepository.deleteProvider(vertex.id)
+        EtaBackupRepository.import(context, ByteArrayInputStream(output.toByteArray()))
+        val restored = requireNotNull(ProviderRepository.providerById(vertex.id)) as GeminiProviderSetting
+        assertTrue(restored.isVertexAi)
+        assertEquals("my-gcp-project", restored.vertexProject)
+        assertEquals("us-central1", restored.vertexLocation)
     }
 
     @Test
@@ -177,4 +250,24 @@ class GeminiProviderConfigurationTest {
         assertTrue(requireNotNull(restored).hostedWebSearchEnabled)
         assertFalse(restored.isBuiltIn)
     }
+    @Test
+    fun builtinUpgradeAddsProvidersWithoutDeletingSavedConnectionsOrModels() = runBlocking {
+        val original = OpenAiCompatibleProviderSetting(id = "legacy-built-in", name = "Retained provider",
+            baseUrl = "https://saved.example.invalid/v1", apiKey = "fixture-saved-key", isBuiltIn = true,
+            models = listOf(Model(id = "saved-model", modelId = "saved-api-model", displayName = "Saved model")))
+        val saved = ProviderRepository.addProvider(original)
+        SettingsDataStore.setSelection(saved.id, saved.models.single().id)
+        ProviderRepository.ensureBuiltInsMerged()
+        ProviderRepository.ensureBuiltInsMerged()
+        assertEquals(saved, ProviderRepository.providerById(saved.id))
+        assertEquals(saved.id, SettingsDataStore.settings().selectedProviderId)
+        assertEquals(saved.models.single().id, SettingsDataStore.settings().selectedModelId)
+        val providers = ProviderRepository.allProviders()
+        assertEquals(providers.size, providers.map { it.id }.distinct().size)
+        for (id in BuiltinProviders.SEEDED_PROVIDER_IDS) assertTrue(providers.any { it.id == id })
+        val kimi = requireNotNull(ProviderRepository.providerById(BuiltinProviders.KIMI_ID))
+        assertEquals(io.github.mangi.eta.data.model.ProviderAuthModes.API_KEY, kimi.authMode)
+        assertEquals("https://api.moonshot.cn/v1", kimi.baseUrl)
+    }
+
 }

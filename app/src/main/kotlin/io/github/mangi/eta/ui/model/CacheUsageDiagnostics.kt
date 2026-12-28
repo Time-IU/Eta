@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.model
 
+import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AppStrings
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -66,41 +68,49 @@ internal object CacheUsageDiagnostics {
         )
     }
 
-    fun analyze(messages: List<AgentChatMessageUi>): CacheDiagnosticsReport {
-        var totalInput = 0
-        var totalCached = 0
-        var totalNewContent = 0
-        var totalCompRepay = 0
-        var totalTtlMiss = 0
-        var identityValid = true
-        var prevEndInput: Int? = null
+    data class ActiveCompaction(
+        val archiveId: String,
+        val tokensBefore: Int?,
+        val compactionInput: Int,
+        val compactionCached: Int,
+        val compactionCacheWrite: Int,
+        val compactionOutput: Int,
+        var awaitingRebuild: Boolean = true,
+        var postRebuildMiss: Int = 0,
+        var postContextTokens: Int? = null,
+        var turnsAfter: Int = 0,
+    )
 
-        data class ActiveCompaction(
-            val archiveId: String,
-            val tokensBefore: Int?,
-            val compactionInput: Int,
-            val compactionCached: Int,
-            val compactionCacheWrite: Int,
-            val compactionOutput: Int,
-            var awaitingRebuild: Boolean = true,
-            var postRebuildMiss: Int = 0,
-            var postContextTokens: Int? = null,
-            var turnsAfter: Int = 0,
-        )
+    data class Cursor(
+        val totals: CacheAttributionSummary = CacheAttributionSummary(),
+        val prevEndInput: Int? = null,
+        val currentCompaction: ActiveCompaction? = null,
+    )
 
-        var currentCompaction: ActiveCompaction? = null
+    fun analyze(messages: List<AgentChatMessageUi>): CacheDiagnosticsReport = advance(Cursor(), messages).second
+
+    fun advance(prefix: Cursor, messages: List<AgentChatMessageUi>): Pair<Cursor, CacheDiagnosticsReport> {
+        var totalInput = prefix.totals.totalInputTokens
+        var totalCached = prefix.totals.cachedTokens
+        var totalNewContent = prefix.totals.newContentTokens
+        var totalCompRepay = prefix.totals.compactionRepayTokens
+        var totalTtlMiss = prefix.totals.ttlOrPrefixMissTokens
+        var identityValid = prefix.totals.identityValid
+        var prevEndInput = prefix.prevEndInput
+        val initialCompaction = prefix.currentCompaction?.copy()
+        var currentCompaction = initialCompaction
 
         messages.forEach { message ->
+            val previousInput = prevEndInput
             when (message) {
                 is SystemNoticeMessageUi -> {
                     if (message.code == SystemNoticeCode.ContextCompaction && !message.running) {
-                        val isFailure = message.detail?.contains("失败") == true ||
-                            message.detail?.contains("中断") == true
+                        val isFailure = isCompactionFailureDetail(message.detail)
                         if (!isFailure && (message.usage != null || message.archiveId.isNotBlank())) {
                             val breakdown = message.usage?.let(::resolvePromptBreakdown)
                             currentCompaction = ActiveCompaction(
                                 archiveId = message.archiveId,
-                                tokensBefore = message.tokensBefore ?: prevEndInput,
+                                tokensBefore = message.tokensBefore ?: previousInput,
                                 compactionInput = breakdown?.promptTokens ?: 0,
                                 compactionCached = breakdown?.cacheReadTokens ?: 0,
                                 compactionCacheWrite = breakdown?.cacheWriteTokens ?: 0,
@@ -132,13 +142,13 @@ internal object CacheUsageDiagnostics {
                     val compRepay: Int
                     val ttlRepay: Int
                     when {
-                        prevEndInput == null -> {
+                        previousInput == null -> {
                             newContent = missed
                             compRepay = 0
                             ttlRepay = 0
                         }
                         active != null && active.awaitingRebuild -> {
-                            val preCompactionBaseline = maxOf(prevEndInput, active.tokensBefore ?: 0)
+                            val preCompactionBaseline = maxOf(previousInput, active.tokensBefore ?: 0)
                             val growth = if (steps <= 1) {
                                 (breakdown.promptTokens - preCompactionBaseline).coerceAtLeast(0)
                             } else {
@@ -152,14 +162,14 @@ internal object CacheUsageDiagnostics {
                             active.postContextTokens = stepEndInput.takeIf { it > 0 }
                         }
                         steps <= 1 -> {
-                            val growth = (breakdown.promptTokens - prevEndInput).coerceAtLeast(0)
+                            val growth = (breakdown.promptTokens - previousInput).coerceAtLeast(0)
                             newContent = minOf(missed, growth)
                             compRepay = 0
                             ttlRepay = (missed - newContent).coerceAtLeast(0)
                         }
                         else -> {
-                            if (breakdown.cacheReadTokens == 0 && prevEndInput >= MIN_CACHEABLE_BASELINE) {
-                                ttlRepay = minOf(missed, prevEndInput)
+                            if (breakdown.cacheReadTokens == 0 && previousInput >= MIN_CACHEABLE_BASELINE) {
+                                ttlRepay = minOf(missed, previousInput)
                                 newContent = (missed - ttlRepay).coerceAtLeast(0)
                             } else {
                                 newContent = missed
@@ -216,7 +226,7 @@ internal object CacheUsageDiagnostics {
             )
         }
 
-        return CacheDiagnosticsReport(
+        val report = CacheDiagnosticsReport(
             attribution = CacheAttributionSummary(
                 totalInputTokens = totalInput,
                 cachedTokens = totalCached,
@@ -228,5 +238,19 @@ internal object CacheUsageDiagnostics {
             ),
             lastCompactionPayback = lastPayback,
         )
+        return Cursor(report.attribution, prevEndInput, currentCompaction) to report
+    }
+
+    private fun isCompactionFailureDetail(detail: String?): Boolean {
+        if (detail.isNullOrBlank()) return false
+        return detail.contains("失败") ||
+            detail.contains("失敗") ||
+            detail.contains("中断") ||
+            detail.contains("中斷") ||
+            detail.contains("fail", ignoreCase = true) ||
+            detail.contains("interrupt", ignoreCase = true) ||
+            detail == AppStrings.get(R.string.ui_misc_compaction_failed, "上下文压缩失败") ||
+            detail == AppStrings.get(R.string.ui_misc_compaction_interrupted, "上下文压缩已中断") ||
+            detail == AppStrings.get(R.string.ui_misc_compaction_stopped, "上下文压缩已停止")
     }
 }

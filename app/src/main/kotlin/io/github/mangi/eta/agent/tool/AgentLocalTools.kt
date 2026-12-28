@@ -2,59 +2,70 @@ package io.github.mangi.eta.agent.tool
 
 import android.content.Context
 import android.graphics.Rect
+import io.github.mangi.eta.agent.automation.AgentTaskTools
+import io.github.mangi.eta.agent.display.VirtualScreenRoutingPolicy
+import io.github.mangi.eta.agent.display.VirtualScreenUiTools
+import io.github.mangi.eta.agent.display.MainScreenFallbackApproval
+import io.github.mangi.eta.agent.display.MainScreenFallbackDecision
+import io.github.mangi.eta.agent.display.GuiActionRiskGuard
+import io.github.mangi.eta.agent.display.GuiRiskObservation
+import io.github.mangi.eta.agent.display.GuiRiskNode
+import io.github.mangi.eta.agent.display.GuiObservationFailure
+import io.github.mangi.eta.agent.display.UnifiedCanvasFacade
+import io.github.mangi.eta.agent.display.dashboard.AgentInjectionGate
+import io.github.mangi.eta.agent.display.GuiTurnGuard
+import io.github.mangi.eta.agent.display.VirtualScreenSession
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.model.Settings
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import android.view.Display
 import io.github.mangi.eta.EtaApp
-import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
+import io.github.mangi.eta.agent.context.PersonalSearchTools
+import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
+import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootShellDeviceController
-import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
-import io.github.mangi.eta.agent.model.AgentModelClient
-import io.github.mangi.eta.agent.model.AgentHttpClient
-import io.github.mangi.eta.agent.device.LocalNetworkPermission
-import io.github.mangi.eta.agent.web.AgentWebTools
-import io.github.mangi.eta.agent.web.WebHttpTransport
+import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.AgentSensitiveToolPolicy
-import io.github.mangi.eta.agent.model.AgentTerminalToolCatalog
-import io.github.mangi.eta.agent.model.AgentFileToolCatalog
-import io.github.mangi.eta.agent.overlay.AgentHapticFeedback
-import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
-import io.github.mangi.eta.agent.overlay.GestureIndicator
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.model.provider.AgentHttpClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
+import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
-import io.github.mangi.eta.agent.skill.SkillCompatibilityChecker
+import io.github.mangi.eta.agent.skill.SkillAuthoringService
 import io.github.mangi.eta.agent.skill.SkillIndexService
-import io.github.mangi.eta.agent.skill.SkillInstallErrorCode
-import io.github.mangi.eta.agent.skill.SkillInstallResult
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
-import io.github.mangi.eta.agent.skill.SkillParser
 import io.github.mangi.eta.agent.skill.SkillResourceReader
-import io.github.mangi.eta.agent.skill.SkillResourceReadResult
-import io.github.mangi.eta.agent.skill.GitHubSkillRepositoryParser
-import io.github.mangi.eta.agent.skill.GitHubSkillInspection
-import io.github.mangi.eta.agent.skill.GitHubSkillRepository
-import io.github.mangi.eta.agent.skill.GitHubSkillSourceException
-import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
-import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.DetachedTaskSupervisor
-import io.github.mangi.eta.agent.terminal.LinuxEnvironmentPaths
-import io.github.mangi.eta.agent.terminal.terminalEnvironment
 import io.github.mangi.eta.agent.terminal.RootShellTerminalController
-import io.github.mangi.eta.agent.terminal.SharedFolderMounts
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.TerminalRuntime
+import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
+import io.github.mangi.eta.agent.terminal.terminalEnvironment
+import io.github.mangi.eta.agent.tool.chat.AgentImageTools
+import io.github.mangi.eta.agent.tool.device.ActiveDisplayUnavailableException
+import io.github.mangi.eta.agent.tool.device.AgentStructuredDeviceTools
+import io.github.mangi.eta.agent.tool.device.AppLaunchTools
+import io.github.mangi.eta.agent.tool.device.DeviceContextTool
+import io.github.mangi.eta.agent.tool.device.InvalidToolArgumentException
+import io.github.mangi.eta.agent.web.AgentWebTools
+import io.github.mangi.eta.agent.web.WebHttpTransport
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AgentLogger
-import io.github.mangi.eta.core.HookSupport
 import io.github.mangi.eta.data.repository.AgentMemoryException
 import io.github.mangi.eta.data.repository.AgentMemoryMutation
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
@@ -62,12 +73,17 @@ import io.github.mangi.eta.data.repository.AgentMemoryWriteResult
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.data.repository.WebToolsSettingsRepository
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONException
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.overlay.AgentHapticFeedback
+import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
+import io.github.mangi.eta.agent.overlay.ui.GestureIndicator
+import io.github.mangi.eta.agent.tool.device.AppLaunchVerification
+import org.json.JSONObject
 
 internal class AgentLocalTools(
     private val context: Context,
@@ -99,29 +115,48 @@ internal class AgentLocalTools(
     private val beforeToolExecution: (String) -> ToolExecutionDecision = {
         ToolExecutionDecision.Allow
     },
-    private val skillIndexService: SkillIndexService? = null,
-    private val skillLoader: SkillLoader? = null,
-    private val skillResourceReader: SkillResourceReader? = null,
-    private val githubSkillSource: PublicGitHubSkillSource? = null,
-    private val skillPackageInstaller: SkillPackageInstaller? = null,
+    skillIndexService: SkillIndexService? = null,
+    skillLoader: SkillLoader? = null,
+    skillResourceReader: SkillResourceReader? = null,
+    githubSkillSource: PublicGitHubSkillSource? = null,
+    skillPackageInstaller: SkillPackageInstaller? = null,
     runAvailableSkillIds: Set<String> = emptySet(),
     pendingSkillConflict: PendingSkillConflictCapability? = null,
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
     private val virtualDisplayEnabled: () -> Boolean = {
-        Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
+        runBlocking { SettingsDataStore.settings() }.let { it.virtualScreenEnabled && it.unifiedCanvasBackgroundEnabled }
     },
     private val isToolEnabled: (String) -> Boolean = {
         Prefs.isToolEnabled(it)
     },
     private val lsposedAvailable: () -> Boolean = { EtaApp.serviceInstance != null },
     private val guiControl: GuiControlCoordinator.RunControl? = null,
+    private val imageBudgetProvider: () -> ModelImageBudget = { ModelImageBudget.DEFAULT },
     browserSession: AgentBrowserSession? = null,
+    private val skillAuthoringService: SkillAuthoringService? = null,
+    private val virtualScreenSettings: () -> Settings = { runBlocking { SettingsDataStore.settings() } },
+    private val virtualUiExecutor: ((String, JSONObject) -> AgentModelClient.ToolResult)? = null,
+    private val fallbackApproval: ((String, String) -> MainScreenFallbackDecision)? = null,
+    private val onMainScreenFallback: () -> Unit = {},
+    private val allowMainScreenFallback: Boolean = true,
+    private val onVirtualTaskCancelled: () -> Unit = {},
+    private val virtualScreenOwner: String = browserRunId,
+    private val isRunCancelled: () -> Boolean = { false },
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
-    @Volatile
-    private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
+    private val guiTurns = GuiTurnGuard()
+    private val publishedObservation = java.util.concurrent.atomic.AtomicReference(PublishedObservation())
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
+    private val retainVirtualScreen = AtomicBoolean(false)
+    private val virtualRouting = VirtualScreenRoutingPolicy(VirtualScreenSession.isOwnedBy(virtualScreenOwner))
+    private val primaryObserved = AtomicBoolean(false)
+    @Volatile private var virtualGuiGeneration: Long? = null
+    private val fallbackLock = Any()
+    private var fallbackDeclined: MainScreenFallbackDecision? = null
+    private var primaryApprovalFromAppConflict = false
+    private val virtualUiTools by lazy { VirtualScreenUiTools(context, virtualScreenOwner, { closed.get() || isRunCancelled() },
+        { args -> textResult(launchApp(args)) }, { args -> textResult(openUri(args)) }, browserRunId, guiTurns) }
     private val deviceController = RootShellDeviceController(logger, screenshotExcludedPackages, rootAvailable)
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
@@ -131,7 +166,7 @@ internal class AgentLocalTools(
         rootAvailable = rootAvailable,
         foregroundAction = ::executeForegroundIntent,
     )
-    private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable)
+    private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable, imageBudgetProvider)
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
@@ -148,7 +183,7 @@ internal class AgentLocalTools(
         logger = logger,
         rootAvailable = rootAvailable,
         executionContext = terminalExecutionContext,
-        backgroundJobs = io.github.mangi.eta.agent.terminal.TerminalRuntime.backgroundJobs(context),
+        backgroundJobs = TerminalRuntime.backgroundJobs(context),
         detachedSupervisor = DetachedTaskSupervisor(
             logger = logger,
             recordsFile = DetachedTaskSupervisor.defaultRecordsFile(context),
@@ -158,31 +193,102 @@ internal class AgentLocalTools(
         ),
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
     )
-
-    private val publishedObservation = AtomicReference(PublishedObservation())
-    private val runAvailableSkillIds = runAvailableSkillIds
-        .mapTo(mutableSetOf(), SkillParser::normalizeSkillLookup)
-    private val mutatedSkillIds = ConcurrentHashMap.newKeySet<String>()
-    private val skillTreeMutationUncertain = AtomicBoolean(false)
-    private val pendingSkillConflict = AtomicReference(pendingSkillConflict)
-    private val inspectedGitHubSnapshots =
-        ConcurrentHashMap<String, GitHubInspectionSnapshot>()
+    private val appLaunchTools = AppLaunchTools(::requireContext)
+    private val skillTools = AgentSkillTools(
+        skillIndexService = skillIndexService,
+        skillLoader = skillLoader,
+        skillResourceReader = skillResourceReader,
+        githubSkillSource = githubSkillSource,
+        skillPackageInstaller = skillPackageInstaller,
+        runAvailableSkillIds = runAvailableSkillIds,
+        pendingSkillConflict = pendingSkillConflict,
+        isClosed = closed::get,
+    )
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        MainScreenFallbackApproval.cancelOwner(browserRunId)
+        val cancelled = isRunCancelled()
+        VirtualScreenSession.releaseRun(virtualScreenOwner, browserRunId, retainVirtualScreen.get() && !cancelled, cancelled)
         publishedObservation.set(PublishedObservation())
         if (browserSessionRef.isInitialized()) browserSessionRef.value.interruptAgentAction(browserRunId)
         webTools.close()
         terminalController.interruptAll()
         deviceController.close()
         rootCommandExecutor.close()
-        githubSkillSource?.close()
-        inspectedGitHubSnapshots.clear()
+        skillTools.close()
         guiControl?.close()
     }
 
+    fun capabilitiesForRun(capabilities: AgentToolCapabilities): AgentToolCapabilities =
+        if (virtualRouting.target != VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN) capabilities.copy(virtualScreenEnabled = false)
+        else capabilities.copy(virtualUiTreeAvailable = !virtualUiTools.uiTreeUnavailable)
+
+    fun retainVirtualScreenOnSuccess() { retainVirtualScreen.set(true) }
+
+    private fun handleVirtualResult(name: String, result: AgentModelClient.ToolResult): AgentModelClient.ToolResult = synchronized(fallbackLock) {
+        val response = JSONObject(result.content)
+        val reason = response.optString("code")
+        if (!allowMainScreenFallback || response.optBoolean("ok") ||
+            reason !in VirtualScreenRoutingPolicy.fallbackErrors) return@synchronized result
+        val appConflict = reason == "APP_ALREADY_RUNNING"
+        // Strict virtual routing may still recover an app conflict by restarting it in
+        // the virtual display or by cancelling; it must never enter the main-screen path.
+        if (virtualRouting.requiresVirtual && !appConflict) return@synchronized result
+        fun permitted(): Boolean = virtualScreenSettings().let { it.virtualScreenEnabled && (appConflict || it.virtualScreenFallbackEnabled) }
+        if (!permitted() || closed.get() || fallbackDeclined != null) return@synchronized result
+        fun restartApp(): AgentModelClient.ToolResult {
+            if (!permitted() || closed.get() || isRunCancelled() || !deviceDirectToolsEnabled()) {
+                return textResult(errorResult("DISPLAY_CANCELLED", "任务或灵屏许可已失效，未停止应用"))
+            }
+            val restart = JSONObject().put("action", "launch").put("component", response.optString("component"))
+                .put("uri", response.optString("uri")).put("restartApp", true)
+            val restarted = virtualUiExecutor?.invoke("virtual_screen", restart)
+                ?: VirtualScreenSession.execute(context, virtualScreenOwner, restart, { closed.get() || isRunCancelled() }, browserRunId, appRestartApproved = true)
+            VirtualScreenSession.recordOperation(virtualScreenOwner, browserRunId, "launch_app", JSONObject(restarted.content).optBoolean("ok"))
+            return restarted
+        }
+        if (appConflict && virtualScreenSettings().virtualScreenAutoRestartApps) return@synchronized restartApp()
+        if (virtualRouting.usesPrimary) return@synchronized primarySwitchResult()
+        val decision = fallbackApproval?.invoke(name, reason) ?: MainScreenFallbackApproval.request(
+            context, browserRunId, name, reason, { closed.get() || isRunCancelled() }, ::permitted,
+        )
+        if (virtualRouting.requiresVirtual && !appConflict) return@synchronized result
+        if (appConflict && decision == MainScreenFallbackDecision.RESTART_VIRTUAL) return@synchronized restartApp()
+        if (appConflict && decision == MainScreenFallbackDecision.TASK_CANCELLED) {
+            onVirtualTaskCancelled()
+            close()
+            return@synchronized textResult(errorResult("DISPLAY_CANCELLED", "用户已取消本次任务，未操作主屏或停止应用"))
+        }
+        // ALLOWED is the legacy primary-screen handoff; strict virtual runs reject it.
+        if (virtualRouting.requiresVirtual) return@synchronized result
+        if (decision != MainScreenFallbackDecision.ALLOWED) {
+            fallbackDeclined = decision
+            return@synchronized AgentModelClient.ToolResult(JSONObject().put("ok", false)
+                .put("code", "MAIN_SCREEN_FALLBACK_${decision.name}").put("virtual_error", reason)
+                .put("message", if (decision == MainScreenFallbackDecision.UNAVAILABLE)
+                    "无法显示授权通知，请检查 Eta 通知权限及主屏回退授权通知渠道；本次未操作主屏。"
+                    else "主屏回退未获允许，本次未操作主屏；拒绝、超时或取消不会自动重试。").toString())
+        }
+        if (!permitted() || closed.get() || isRunCancelled() || !deviceDirectToolsEnabled()) {
+            return@synchronized textResult(errorResult("MAIN_SCREEN_FALLBACK_DISABLED", "回退许可或任务已失效，本次未操作主屏"))
+        }
+        // Approval changes the run's route, never replays virtual coordinates or node handles.
+        VirtualScreenSession.closeOwner(virtualScreenOwner)
+        invalidateGuiObservations()
+        primaryObserved.set(false)
+        primaryApprovalFromAppConflict = appConflict
+        virtualRouting.approvePrimary()
+        onMainScreenFallback()
+        primarySwitchResult()
+    }
+
+    private fun primarySwitchResult() = AgentModelClient.ToolResult(JSONObject().put("ok", false).put("code", "UI_DISPLAY_SWITCHED")
+            .put("display", "primary").put("requires_observation", true)
+            .put("message", "用户已通过通知允许本次任务改用主屏。刚才的操作没有重放；需要时重新启动应用，并调用 observe_screen 获取主屏的新观察后再操作。").toString())
+
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
-        if (closed.get()) throw AgentRunCancelledException()
+        if (closed.get() || isRunCancelled()) throw AgentRunCancelledException()
         val control = guiControl
         return if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
             control.withAction { generation -> executeLocal(toolCall, generation) }
@@ -191,43 +297,138 @@ internal class AgentLocalTools(
         }
     }
 
-    private fun executeLocal(
+    private fun executeLocal(toolCall: AgentModelClient.ToolCall, guiGeneration: Long?): AgentModelClient.ToolResult {
+        val rawAction = if (toolCall.name == "virtual_screen") runCatching {
+            JSONObject(toolCall.argumentsJson).optString("action")
+        }.getOrNull() else null
+        val action = AgentToolRequirements.requiresFreshObservation(toolCall.name) ||
+            rawAction in setOf("tap", "long_press", "touch", "swipe", "text", "key", "back")
+        val observe = toolCall.name == "observe_screen" || rawAction == "observe"
+        if (!action && !observe) return dispatchLocal(toolCall, guiGeneration)
+        if (action) {
+            if (guiTurns.stopped) return stoppedGui()
+            guiTurns.startAction(SystemClock.elapsedRealtime())
+        }
+        val result = dispatchLocal(toolCall, guiGeneration)
+        val json = runCatching { JSONObject(result.content) }.getOrNull() ?: return result
+        val ok = json.optBoolean("ok")
+        val code = json.optString("code")
+        if (ok && (observe || json.has("after"))) guiTurns.published(SystemClock.elapsedRealtime())
+        if (action) {
+            guiTurns.finishAction(ok, code)
+            if (guiTurns.stopped) {
+                invalidateGuiObservations()
+                return stoppedGui()
+            }
+            if (code == "ACTION_OUTCOME_UNKNOWN" || json.optString("submit_error") == "ACTION_OUTCOME_UNKNOWN") {
+                invalidateGuiObservations()
+                return result.copy(content = json.put("retryable", false).put("requires_observation", true)
+                    .put("next_step", "结果未知，禁止重试；仅重新观察核实结果。").toString())
+            }
+            if (code.startsWith("STALE_") || code in setOf("GUI_REFRESH_FAILED", "IDENTITY_CHANGED", "SERVICE_RECONNECTED")) {
+                invalidateGuiObservations()
+                return result.copy(content = json.put("requires_observation", true)
+                    .put("next_step", "调用 observe_screen(include_ui_tree=true,max_nodes=120)，坐标操作请加 include_screenshot=true；重新判断唯一目标，禁止重放旧坐标或节点。").toString())
+            }
+        }
+        return result
+    }
+
+    private fun stoppedGui() = textResult(JSONObject().put("ok", false).put("code", "GUI_OBSERVATION_CIRCUIT_OPEN")
+        .put("retryable", false).put("message", "连续三次无法验证目标，本次运行已停止 GUI 动作。请释放 GUI，告知用户接管或稍后重启任务；不要循环观察或重试。")
+        .toString())
+
+    private fun dispatchLocal(
         toolCall: AgentModelClient.ToolCall,
         guiGeneration: Long?,
     ): AgentModelClient.ToolResult =
         runCatching {
-            if (closed.get()) throw AgentRunCancelledException()
+            if (closed.get() || isRunCancelled()) throw AgentRunCancelledException()
             val args = JSONObject(toolCall.argumentsJson.ifBlank { "{}" })
-            if (AgentToolRequirements.find(toolCall.name) != null &&
-                AgentToolRequirements.rootDenied(toolCall.name, args, rootAvailable())
-            ) {
-                return@runCatching textResult(errorResult("ROOT_REQUIRED", "此操作需要 Root 授权，本次未执行"))
-            }
             if (!isToolEnabled(toolCall.name)) {
                 return@runCatching AgentModelClient.ToolResult(
                     content = errorResult("TOOL_DISABLED", "工具 ${toolCall.name} 已在工具列表中关闭，本次未执行"),
                     sensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name),
                 )
             }
-            deviceToolPermissionError(toolCall.name)?.let { return@runCatching it }
-            memoryToolPermissionError(toolCall.name)?.let { return@runCatching it }
-            if (guiGeneration != null && publishedObservation.get().generation != guiGeneration) {
-                publishedObservation.set(PublishedObservation())
-                if (AgentToolRequirements.requiresFreshObservation(toolCall.name)) {
-                    return@runCatching textResult(errorResult(
-                        "NO_OBSERVATION", "手机操作权已变化，请先调用 observe_screen 重新观察，再操作当前页面",
-                    ))
+            // 非 GUI 的高危动作同样要先过审批：删系统目录、格式化、改 /system 这些
+            // 破坏力不比误点「确认支付」小，而它们原先完全绕过了审批。
+            io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard
+                .inspectTool(context, toolCall.name, args, browserRunId)
+                ?.let { draft ->
+                    return@runCatching textResult(
+                        io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard.blockedResult(draft),
+                    )
+                }
+            val virtualSettings = if (toolCall.name in VirtualScreenRoutingPolicy.uiTools || toolCall.name in setOf("virtual_screen", "launch_app", "lingscreen_open_app", "present_to_user")) virtualScreenSettings() else null
+            val virtualUi = virtualRouting.shouldRoute(toolCall.name, virtualSettings?.virtualScreenEnabled == true) &&
+                toolCall.name != "open_uri"
+            if (virtualRouting.usesPrimary && virtualSettings != null) {
+                if (!virtualSettings.virtualScreenEnabled || (!primaryApprovalFromAppConflict && !virtualSettings.virtualScreenFallbackEnabled)) {
+                    return@runCatching textResult(errorResult("MAIN_SCREEN_FALLBACK_DISABLED", "本次主屏回退许可已关闭，后续界面操作停止"))
+                }
+                if (!primaryObserved.get() && toolCall.name !in VirtualScreenRoutingPolicy.allowedBeforePrimaryObservation) {
+                    return@runCatching textResult(errorResult("MAIN_SCREEN_OBSERVATION_REQUIRED", "切换屏幕后必须先调用 observe_screen；旧灵屏坐标和节点不能用于主屏"))
                 }
             }
-            val preparation = if (AgentToolRequirements.hasForegroundIntentFallback(toolCall.name)) {
+            if (virtualUi && virtualSettings?.virtualScreenEnabled != true) {
+                return@runCatching textResult(errorResult("VIRTUAL_SCREEN_DISABLED", "本次运行已使用灵屏；权限关闭后不切换主屏"))
+            }
+            if (virtualUi && !io.github.mangi.eta.agent.display.UnifiedCanvasTransportPolicy.available(rootAvailable(), lsposedAvailable())) {
+                deviceToolPermissionError("virtual_screen")?.let { return@runCatching it }
+                return@runCatching handleVirtualResult(toolCall.name, textResult(errorResult("CANVAS_BACKEND_UNAVAILABLE", "后台画布需要已授权 Root 或活动系统 Hook；本次未操作主屏")))
+            }
+            if (AgentToolRequirements.find(toolCall.name) != null &&
+                AgentToolRequirements.rootDenied(toolCall.name, args, rootAvailable(),
+                    hookCanvasAvailable = lsposedAvailable(), virtualRoute = virtualUi)
+            ) {
+                if (toolCall.name == "virtual_screen" && args.optString("action") != "close") {
+                    deviceToolPermissionError("virtual_screen")?.let { return@runCatching it }
+                    return@runCatching handleVirtualResult(toolCall.name, textResult(errorResult("ROOT_REQUIRED", "灵屏需要 Root 授权")))
+                }
+                return@runCatching textResult(errorResult("ROOT_REQUIRED", "此操作需要 Root 授权，本次未执行"))
+            }
+            deviceToolPermissionError(toolCall.name)?.let { return@runCatching it }
+            if (virtualUi) deviceToolPermissionError("virtual_screen")?.let { return@runCatching it }
+            memoryToolPermissionError(toolCall.name)?.let { return@runCatching it }
+            if (virtualUi && guiGeneration != null && virtualGuiGeneration != guiGeneration &&
+                AgentToolRequirements.requiresFreshObservation(toolCall.name)) {
+                return@runCatching textResult(errorResult(
+                    "NO_OBSERVATION", "手机操作权已变化，请先调用 observe_screen 获取灵屏的新观察",
+                ))
+            }
+            if (!virtualUi && toolCall.name != "virtual_screen" && guiGeneration != null && publishedObservation.get().generation != guiGeneration) {
+                publishedObservation.set(PublishedObservation())
+                if (AgentToolRequirements.requiresFreshObservation(toolCall.name)) {
+                    return@runCatching textResult(
+                        errorResult(
+                            "NO_OBSERVATION",
+                            "手机操作权已变化，请先调用 observe_screen 重新观察，再操作当前页面",
+                        ),
+                    )
+                }
+            }
+            if (toolCall.name == "virtual_screen" && args.optString("action") in
+                setOf("tap", "long_press", "touch", "swipe", "key", "text", "back") &&
+                (virtualRouting.target != VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN ||
+                    (guiGeneration != null && virtualGuiGeneration != guiGeneration))) {
+                return@runCatching textResult(errorResult("NO_OBSERVATION", "请先在本次 GUI 租约内观察目标灵屏"))
+            }
+            val preparation = if (virtualUi) {
+                beforeToolExecution("virtual_screen")
+            } else if (AgentToolRequirements.hasForegroundIntentFallback(toolCall.name) ||
+                toolCall.name in setOf("launch_app", "open_uri", "lingscreen_open_app")) {
                 ToolExecutionDecision.Allow
             } else {
                 beforeToolExecution(toolCall.name)
             }
+            if (toolCall.name in AgentTaskTools.names) {
+                if (!memoryWritable) return@runCatching textResult(errorResult("TASKS_READ_ONLY", "角色会话不能管理自动任务"))
+            }
             when (val decision = preparation) {
                 ToolExecutionDecision.Allow -> Unit
                 is ToolExecutionDecision.Reject -> {
-                    if (decision.code.startsWith("ACCESSIBILITY_")) publishedObservation.set(PublishedObservation())
+                    if (decision.code.startsWith("ACCESSIBILITY_")) invalidateGuiObservations()
                     return@runCatching textResult(
                         errorResult(
                             code = decision.code,
@@ -236,34 +437,83 @@ internal class AgentLocalTools(
                     )
                 }
             }
+            if (virtualUi) {
+                if (!VirtualScreenSession.prepareForRun(virtualScreenOwner, browserRunId)) {
+                    return@runCatching textResult(errorResult("DISPLAY_BUSY", "灵屏正被其他任务使用"))
+                }
+                val result = virtualUiExecutor?.invoke(toolCall.name, args) ?: virtualUiTools.execute(toolCall.name, args)
+                if (toolCall.name == "observe_screen" && JSONObject(result.content).optBoolean("ok")) {
+                    virtualGuiGeneration = guiGeneration
+                }
+                VirtualScreenSession.recordOperation(virtualScreenOwner, browserRunId, toolCall.name, JSONObject(result.content).optBoolean("ok"))
+                return@runCatching handleVirtualResult(toolCall.name, result)
+            }
+            if (toolCall.name in setOf("press_key", "scroll")) {
+                freshMain(args, currentActiveDisplayId(),
+                    visual = toolCall.name == "scroll" && publishedObservation.get().risk?.frame != null)
+            } else if (toolCall.name in setOf("type_text", "input_text", "paste_text", "replace_text", "clear_text") &&
+                (args.optNullableInt("index") == null || toolCall.name == "paste_text" ||
+                    toolCall.name == "input_text" && !args.optString("mode").equals("replace", true))) {
+                freshMain(args, currentActiveDisplayId()).target()
+            }
             when (toolCall.name) {
+                "virtual_screen" -> {
+                    if (!VirtualScreenSession.prepareForRun(virtualScreenOwner, browserRunId)) {
+                        textResult(errorResult("DISPLAY_BUSY", "灵屏正被其他任务使用"))
+                    } else {
+                        val action = args.optString("action")
+                        val result = VirtualScreenSession.execute(context, virtualScreenOwner, args,
+                            { closed.get() || isRunCancelled() }, browserRunId, rawAgentCall = true, validityMs = guiTurns.validityMs)
+                        if (JSONObject(result.content).optBoolean("ok")) {
+                            if (action == "close" && virtualRouting.target == VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN) {
+                                virtualRouting.invalidate(); invalidateGuiObservations()
+                            } else if (action in setOf("create", "launch", "observe", "probe", "switch_task")) {
+                                if (virtualRouting.target != VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN) {
+                                    virtualRouting.selectVirtual(); invalidateGuiObservations(clearSession = action != "observe")
+                                }
+                                if (action == "observe") virtualGuiGeneration = guiGeneration
+                            }
+                        }
+                        if (action in setOf("tap", "long_press", "touch", "swipe", "text", "key", "back", "launch", "switch_task") &&
+                            JSONObject(result.content).optString("code") != "NEED_CONFIRM") {
+                            // Raw actions and normal tools share observation invalidation and GUI ownership.
+                            virtualRouting.invalidate()
+                            invalidateGuiObservations()
+                        }
+                        if (action == "close") result else handleVirtualResult(toolCall.name, result)
+                    }
+                }
+                in AgentTaskTools.names -> AgentModelClient.ToolResult(AgentTaskTools(context).execute(toolCall.name, args), sensitive = true)
+                "ask_user" -> textResult(askUser(args))
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
-                "search_apps" -> textResult(searchApps(args))
-                "launch_app" -> {
-                    publishedObservation.set(PublishedObservation())
-                    textResult(launchApp(args))
-                }
-                "present_to_user" -> {
-                    publishedObservation.set(PublishedObservation())
-                    textResult(presentToUser(args))
-                }
-                "open_uri" -> {
-                    publishedObservation.set(PublishedObservation())
-                    textResult(openUri(args))
-                }
+                "search_apps" -> textResult(appLaunchTools.searchApps(args))
+                "launch_app" -> textResult(launchApp(args))
+                "lingscreen_open_app" -> textResult(launchApp(JSONObject(args.toString()).put("display", "virtual")))
+                "present_to_user" -> textResult(presentToUser(args))
+                "open_uri" -> textResult(openUri(args))
                 "browser_use" -> browserUse(args, toolCall.id)
                 "web_search", "fetch_url" -> {
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
                     else textResult(webTools.execute(toolCall.name, args))
                 }
-                "observe_screen" -> observeScreen(args, guiGeneration)
+                "observe_screen" -> observeScreen(args, guiGeneration).also { result ->
+                    if (virtualRouting.usesPrimary && JSONObject(result.content).optBoolean("ok")) primaryObserved.set(true)
+                }
                 "release_gui" -> {
-                    publishedObservation.set(PublishedObservation())
+                    virtualRouting.invalidate()
+                    invalidateGuiObservations()
                     guiControl?.release()
+                    VirtualScreenSession.releaseGui(virtualScreenOwner, browserRunId)
                     textResult(JSONObject().put("ok", true).put("tool", "release_gui").toString())
                 }
                 "tap" -> afterAction(tap(args))
                 "tap_area" -> afterAction(tapArea(args))
+                "tap_smart" -> textResult(
+                    errorResult(
+                        "VIRTUAL_ONLY",
+                        "当前未路由到灵屏，未点击。要在灵屏操作，请先 launch_app(display=virtual)，再 observe_screen 确认 canvas=virtual 和目标应用；在主屏请用同次观察的 tap_element 或 tap_area。",
+                    ).let { JSONObject(it).put("virtual_screen_routed", false).toString() }
+                )
                 "tap_element" -> afterAction(tapElement(args))
                 "long_press" -> afterAction(longPress(args))
                 "long_press_element" -> afterAction(longPressElement(args))
@@ -283,32 +533,39 @@ internal class AgentLocalTools(
                 "wait_for_text" -> textResult(waitForText(args))
                 "wait_for_package" -> textResult(waitForPackage(args))
                 "open_system_panel" -> {
-                    publishedObservation.set(PublishedObservation())
-                    activeDisplayId = Display.DEFAULT_DISPLAY
-                    textResult(deviceController.openSystemPanel(args.optString("panel")))
+                    val response = deviceController.openSystemPanel(args.optString("panel"))
+                    if (response.isOkJson()) virtualRouting.selectMain()
+                    invalidateGuiObservations()
+                    textResult(response)
                 }
                 in DEVICE_TOOL_NAMES ->
                     structuredDeviceTools.execute(toolCall.name, args)
                         ?: textResult(errorResult("UNKNOWN_TOOL", "未知设备工具"))
                 "read_image" -> fileVisionTool { imageTools.readImage(args) }
-                in AgentTerminalToolCatalog.names -> textResult(terminalTool {
-                    if (toolCall.name == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) checkRoot()
-                    else terminalController.executeTool(toolCall.name, args)
-                })
+                in AgentTerminalToolCatalog.names -> textResult(
+                    terminalTool {
+                        if (toolCall.name == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) {
+                            checkRoot()
+                        } else {
+                            terminalController.executeTool(toolCall.name, args)
+                        }
+                    },
+                )
                 in AgentFileToolCatalog.names -> textResult(terminalTool { terminalController.fileTool(toolCall.name, args) })
                 "memory_get" -> textResult(memoryGet(args))
                 "memory_write" -> textResult(memoryWrite(args))
-                "skills_list" -> textResult(skillsList(args))
-                "skills_read" -> textResult(skillsRead(args))
-                "skills_read_resource" -> textResult(skillsReadResource(args))
-                "skills_list_curated" -> textResult(skillsListCurated())
-                "skills_inspect_github" -> textResult(skillsInspectGitHub(args))
-                "skills_install_from_github" -> textResult(skillsInstallFromGitHub(args))
+                "skills_list" -> textResult(skillTools.list(args))
+                "skills_read" -> textResult(skillTools.read(args))
+                "skills_read_resource" -> textResult(skillTools.readResource(args))
+                "skills_list_curated" -> textResult(skillTools.listCurated())
+                "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
+                "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
+                "skills_manage" -> textResult(skillTools.manage(args, skillAuthoringService, memoryWritable))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",
-                        message = "未知工具：${toolCall.name}"
-                    )
+                        message = "未知工具：${toolCall.name}",
+                    ),
                 )
             }
         }.getOrElse { throwable ->
@@ -316,13 +573,14 @@ internal class AgentLocalTools(
             textResult(
                 errorResult(
                     code = when (throwable) {
-                        is InvalidToolArgumentException, is org.json.JSONException -> "INVALID_ARGUMENT"
+                        is GuiObservationFailure -> throwable.code
+                        is InvalidToolArgumentException, is JSONException -> "INVALID_ARGUMENT"
                         is DeviceControlUnavailableException -> "ACCESSIBILITY_UNAVAILABLE"
                         is ActiveDisplayUnavailableException -> "DISPLAY_UNAVAILABLE"
                         else -> "TOOL_ERROR"
                     },
-                    message = throwable.message ?: throwable.javaClass.simpleName
-                )
+                    message = throwable.message ?: throwable.javaClass.simpleName,
+                ),
             )
         }.let { result ->
             if (result.sensitive || !AgentSensitiveToolPolicy.isSensitive(toolCall.name)) {
@@ -334,20 +592,32 @@ internal class AgentLocalTools(
 
     private fun executeForegroundIntent(toolName: String, action: () -> JSONObject): JSONObject {
         fun execute(): JSONObject {
-            if (closed.get()) throw AgentRunCancelledException()
+            if (closed.get() || isRunCancelled()) throw AgentRunCancelledException()
             if (!isToolEnabled(toolName)) {
                 return JSONObject(errorResult("TOOL_DISABLED", "工具 $toolName 已在工具列表中关闭，本次未执行"))
             }
+            if (virtualRouting.requiresVirtual) return JSONObject(strictVirtualError())
             deviceToolPermissionError(toolName)?.let { return JSONObject(it.content) }
             return when (val decision = beforeToolExecution(toolName)) {
                 ToolExecutionDecision.Allow -> {
-                    publishedObservation.set(PublishedObservation())
+                    invalidateGuiObservations()
                     action()
                 }
                 is ToolExecutionDecision.Reject -> JSONObject(errorResult(decision.code, decision.message))
             }
         }
         return guiControl?.withAction { execute() } ?: execute()
+    }
+
+    // Reapply live category gates before releasing a previously captured result page.
+    fun canReadCapturedResult(toolName: String): Boolean {
+        if (closed.get() || isRunCancelled() || !isToolEnabled(toolName)) return false
+        return when (toolName) {
+            in AgentTerminalToolCatalog.names, in AgentFileToolCatalog.names -> terminalToolsEnabled()
+            "web_search" -> browserToolsEnabled()
+            "get_logcat", "search_files" -> deviceToolPermissionError(toolName) == null
+            else -> false
+        }
     }
 
     private fun deviceToolPermissionError(
@@ -440,6 +710,7 @@ internal class AgentLocalTools(
                 .put("revision", result.snapshot.revision)
                 .put("bytes", result.snapshot.byteSize)
                 .put("line_count", result.snapshot.lineCount)
+                .also { io.github.mangi.eta.agent.automation.AgentTaskScheduler.publish(context, "memory_updated", result.snapshot.revision) }
                 .toString()
             is AgentMemoryWriteResult.Conflict -> JSONObject()
                 .put("ok", false)
@@ -463,7 +734,7 @@ internal class AgentLocalTools(
             args = args,
             runId = browserRunId,
             toolCallId = toolCallId,
-            checkCancellation = { if (closed.get()) throw AgentRunCancelledException() },
+            checkCancellation = { if (closed.get() || isRunCancelled()) throw AgentRunCancelledException() },
         )
         return AgentModelClient.ToolResult(
             content = result.content,
@@ -482,25 +753,26 @@ internal class AgentLocalTools(
     }
 
     private fun currentActiveDisplayId(): Int {
-        val id = activeDisplayId
-        if (!CanvasRoutingPolicy.isVirtualDisplay(id)) return Display.DEFAULT_DISPLAY
-        val vd = VirtualDisplayController.snapshots.value
-        return if (vd.active && vd.displayId == id) {
-            id
-        } else {
-            publishedObservation.set(PublishedObservation())
-            throw ActiveDisplayUnavailableException()
-        }
+        if (virtualRouting.target == VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN) throw ActiveDisplayUnavailableException()
+        check(virtualRouting.target == VirtualScreenRoutingPolicy.Target.MAIN) { "DISPLAY_UNAVAILABLE" }
+        return Display.DEFAULT_DISPLAY
     }
 
     private fun checkCancellation() {
-        if (closed.get() || Thread.currentThread().isInterrupted) throw AgentRunCancelledException()
+        if (closed.get() || isRunCancelled() || Thread.currentThread().isInterrupted) throw AgentRunCancelledException()
+    }
+
+    private fun invalidateGuiObservations(clearSession: Boolean = true) {
+        publishedObservation.set(PublishedObservation())
+        virtualGuiGeneration = null
+        virtualUiTools.invalidateObservation()
+        if (clearSession) VirtualScreenSession.invalidateObservation(virtualScreenOwner, browserRunId)
     }
 
     private fun publishObservation(observation: PublishedObservation) {
         checkCancellation()
         publishedObservation.set(observation)
-        if (closed.get() || Thread.currentThread().isInterrupted) {
+        if (closed.get() || isRunCancelled() || Thread.currentThread().isInterrupted) {
             publishedObservation.compareAndSet(observation, PublishedObservation())
             throw AgentRunCancelledException()
         }
@@ -523,6 +795,8 @@ internal class AgentLocalTools(
                 elements = observation.elementObservation,
                 coordinateSpace = observation.coordinateSpace,
                 generation = generation.takeIf { JSONObject(observation.content).optBoolean("ok") },
+                risk = if (JSONObject(observation.content).optBoolean("ok") &&
+                    (observation.image != null || observation.elementObservation != null)) riskObservation(observation, displayId) else null,
             ),
         )
         logger.debug {
@@ -533,7 +807,9 @@ internal class AgentLocalTools(
                 "coordinate=${observation.coordinateSpace?.summary()}"
         }
         return AgentModelClient.ToolResult(
-            content = observation.content,
+            content = JSONObject(observation.content).also { response ->
+                publishedObservation.get().risk?.let { response.put("observation_id", it.id) }
+            }.toString(),
             images = listOfNotNull(observation.image)
         )
     }
@@ -577,10 +853,76 @@ internal class AgentLocalTools(
         // 新快照取代动作前的快照：旧 index 在界面变化后本就不可靠，继续保留只会让模型误用。
         publishObservation(
             if (after.elementObservation == null) PublishedObservation()
-            else publishedObservation.get().copy(elements = after.elementObservation, coordinateSpace = after.coordinateSpace),
+            else publishedObservation.get().copy(elements = after.elementObservation, coordinateSpace = after.coordinateSpace,
+                risk = riskObservation(after, currentActiveDisplayId())),
         )
         result.put("after", AgentAfterActionSummary.build(before, after))
         return textResult(result.toString())
+    }
+
+    private fun riskObservation(observation: RootShellDeviceController.Observation, displayId: Int): GuiRiskObservation {
+        val elements = observation.elementObservation
+        require(elements?.accessibilitySnapshot?.displayId?.let { it == displayId } != false) { "DISPLAY_MISMATCH" }
+        val dims = observation.coordinateSpace
+        val size = if (dims == null) deviceController.screenDimensions(displayId) else dims.screenWidth to dims.screenHeight
+        (observation.privateSnapshot ?: elements?.accessibilitySnapshot)?.let { snapshot ->
+            require(snapshot.displayId == displayId) { "DISPLAY_MISMATCH" }
+            return GuiActionRiskGuard.fromSnapshot(virtualScreenOwner, browserRunId, virtualRouting.revision,
+                size.first, size.second, snapshot, publishedLimit = elements?.nodes?.size ?: 0)
+                .copy(validityMs = guiTurns.validityMs, frame = observation.frame)
+        }
+        return GuiRiskObservation(virtualScreenOwner, browserRunId,
+            elements?.id ?: java.util.UUID.randomUUID().toString(), displayId, virtualRouting.revision,
+            elements?.accessibilitySnapshot?.capturedAtElapsedMs ?: SystemClock.elapsedRealtime(), size.first, size.second,
+            elements?.nodes.orEmpty().map { node -> GuiRiskNode(node.index, node.text, node.desc,
+                node.bounds.left, node.bounds.top, node.bounds.right, node.bounds.bottom, node.clickable) },
+            elements?.packageName.orEmpty(), elements?.windowId)
+    }
+
+    private fun checkVisualInput() {
+        checkCancellation()
+        if (!AgentInjectionGate.isOpen() || UnifiedCanvasFacade.userControlling) {
+            throw GuiObservationFailure("USER_TAKEOVER")
+        }
+    }
+
+    private fun freshMain(args: JSONObject, displayId: Int, visual: Boolean = false): GuiActionRiskGuard.Refresh {
+        checkCancellation()
+        val original = publishedObservation.get()
+        if (original.risk == null) throw GuiObservationFailure("NO_OBSERVATION")
+        val (width, height) = deviceController.screenDimensions(displayId)
+        val live = GuiActionRiskGuard.refresh(original.risk, virtualScreenOwner, browserRunId, displayId,
+            virtualRouting.revision, args.optString("observation_id").takeIf(String::isNotBlank), width, height,
+            recapture = if (visual) { _ -> deviceController.recaptureFrame(displayId) } else null)
+        if (visual) checkVisualInput() else checkCancellation()
+        // Consume even if the driver later throws or returns an unknown outcome. Keep only
+        // the old summary for afterAction's diff, never a second injection permit.
+        if (displayId != currentActiveDisplayId() || original.risk.routeRevision != virtualRouting.revision ||
+            visual && deviceController.screenDimensions(displayId) != (width to height) ||
+            !publishedObservation.compareAndSet(original, original.copy(risk = null))) {
+            throw GuiObservationFailure("STALE_OBSERVATION")
+        }
+        return live
+    }
+
+    private fun freshNode(args: JSONObject, action: String,
+        perform: (RootShellDeviceController.ElementObservation, Int, ScreenPoint) -> String): String {
+        val displayId = currentActiveDisplayId()
+        val original = requireElementObservation(args) ?: return observationError(args)
+        if (original.accessibilitySnapshot?.id != original.id) throw GuiObservationFailure("STALE_WINDOW")
+        val index = args.optInt("index", -1)
+        val node = original.nodes.singleOrNull { it.index == index }
+            ?: return errorResult("INVALID_NODE_INDEX", "观察快照中不存在该节点")
+        return clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
+            val live = freshMain(args, displayId)
+            val match = live.target(index)
+            if (action == "tap_element" || action == "long_press_element") {
+                live.reviewTarget(context, action, match)?.let { return@clearOverlay it }
+            }
+            checkCancellation()
+            perform(original.copy(id = live.snapshot.id, accessibilitySnapshot = live.snapshot),
+                match.index, ScreenPoint(match.point.x, match.point.y))
+        }
     }
 
     private fun tap(args: JSONObject): String {
@@ -592,6 +934,10 @@ internal class AgentLocalTools(
             displayId = displayId,
         )
         return clearOverlay(displayId, point) {
+            val live = freshMain(args, displayId, visual = true)
+            val verified = live.point(point.x, point.y)
+            live.reviewPoint(context, "tap", verified)?.let { return@clearOverlay it }
+            checkVisualInput()
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
             }
@@ -614,6 +960,10 @@ internal class AgentLocalTools(
             y = ((first.y.toLong() + second.y.toLong()) / 2L).toInt(),
         )
         return clearOverlay(displayId, point) {
+            val live = freshMain(args, displayId, visual = true)
+            val verified = live.point(point.x, point.y)
+            live.reviewPoint(context, "tap_area", verified)?.let { return@clearOverlay it }
+            checkVisualInput()
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
             }
@@ -622,45 +972,23 @@ internal class AgentLocalTools(
         }
     }
 
-    private fun tapElement(args: JSONObject): String {
-        val displayId = currentActiveDisplayId()
-        val index = args.optInt("index", -1)
-        val observation = requireElementObservation(args) ?: return observationError(args)
-        val node = observation.nodes.firstOrNull { it.index == index }
-        if (node == null) {
-            return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
-        }
-        val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
-            deviceController.tapElement(observation, index)
-        }
-        if (result.isOkJson()) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+    private fun tapElement(args: JSONObject): String = freshNode(args, "tap_element") { observation, index, point ->
+        deviceController.tapElement(observation, index).also { result ->
+            if (result.isOkJson()) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
+                showTap(point.x, point.y, observation.accessibilitySnapshot!!.displayId)
             }
-            showTap(node.centerX, node.centerY, displayId)
         }
-        return result
     }
 
-    private fun longPressElement(args: JSONObject): String {
-        val displayId = currentActiveDisplayId()
-        val index = args.optInt("index", -1)
-        val observation = requireElementObservation(args) ?: return observationError(args)
-        val node = observation.nodes.firstOrNull { it.index == index }
+    private fun longPressElement(args: JSONObject): String = freshNode(args, "long_press_element") { observation, index, point ->
         val durationMs = args.optInt("duration_ms", 800)
-        if (node == null) {
-            return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
-        }
-        val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
-            deviceController.longPressElement(observation, index, durationMs)
-        }
-        if (result.isOkJson()) {
-            if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+        deviceController.longPressElement(observation, index, durationMs).also { result ->
+            if (result.isOkJson()) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
+                showLongPress(point.x, point.y, durationMs, observation.accessibilitySnapshot!!.displayId)
             }
-            showLongPress(node.centerX, node.centerY, durationMs, displayId)
         }
-        return result
     }
 
     private fun longPress(args: JSONObject): String {
@@ -673,6 +1001,10 @@ internal class AgentLocalTools(
         )
         val durationMs = args.optInt("duration_ms", 800)
         return clearOverlay(displayId, point) {
+            val live = freshMain(args, displayId, visual = true)
+            val verified = live.point(point.x, point.y)
+            live.reviewPoint(context, "long_press", verified)?.let { return@clearOverlay it }
+            checkVisualInput()
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.LONG_PRESS)
             }
@@ -697,6 +1029,10 @@ internal class AgentLocalTools(
         )
         val durationMs = args.optInt("duration_ms", 500)
         return clearOverlay(displayId, start, end) {
+            val live = freshMain(args, displayId, visual = true)
+            live.point(start.x, start.y, gesture = true)
+            live.point(end.x, end.y, gesture = true)
+            checkVisualInput()
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.SWIPE)
             }
@@ -712,14 +1048,8 @@ internal class AgentLocalTools(
         }
     }
 
-    private fun scrollElement(args: JSONObject): String {
-        val observation = requireElementObservation(args) ?: return observationError(args)
-        return deviceController.scrollElement(
-            observation = observation,
-            index = args.optInt("index", -1),
-            direction = args.optString("direction"),
-            amount = args.optString("amount"),
-        )
+    private fun scrollElement(args: JSONObject): String = freshNode(args, "scroll_element") { observation, index, _ ->
+        deviceController.scrollElement(observation, index, args.optString("direction"), args.optString("amount"))
     }
 
     /**
@@ -768,28 +1098,18 @@ internal class AgentLocalTools(
     }
 
     private fun replaceText(args: JSONObject): String {
-        val index = args.optNullableInt("index")
-        val observation = if (index != null) {
-            requireElementObservation(args) ?: return observationError(args)
-        } else {
-            null
+        val text = args.requiredText("text")
+        if (args.optNullableInt("index") == null) return deviceController.replaceText(text, null, null, currentActiveDisplayId())
+        return freshNode(args, "replace_text") { observation, index, _ ->
+            deviceController.replaceText(text, index, observation, currentActiveDisplayId())
         }
-        return deviceController.replaceText(
-            text = args.requiredText("text"),
-            index = index,
-            observation = observation,
-            displayId = currentActiveDisplayId(),
-        )
     }
 
     private fun clearText(args: JSONObject): String {
-        val index = args.optNullableInt("index")
-        val observation = if (index != null) {
-            requireElementObservation(args) ?: return observationError(args)
-        } else {
-            null
+        if (args.optNullableInt("index") == null) return deviceController.clearText(null, null, currentActiveDisplayId())
+        return freshNode(args, "clear_text") { observation, index, _ ->
+            deviceController.clearText(index, observation, currentActiveDisplayId())
         }
-        return deviceController.clearText(index = index, observation = observation, displayId = currentActiveDisplayId())
     }
 
     private fun setClipboard(args: JSONObject): String =
@@ -872,53 +1192,38 @@ internal class AgentLocalTools(
         return ScreenPoint(point.x, point.y)
     }
 
-    private fun searchApps(args: JSONObject): String {
-        val query = args.optString("query").trim()
-        if (query.isBlank()) {
-            return errorResult("INVALID_ARGUMENT", "query 不能为空")
+    /**
+     * 主动提问：把模型的选项翻成统一卡片，交给 [io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard]，
+     * 由它负责暂停 run、落盘、以及用户选完后的回灌。
+     */
+    private fun askUser(args: JSONObject): String {
+        val question = args.optString("question").trim()
+        val body = args.optString("body").trim()
+        val array = args.optJSONArray("options") ?: JSONArray()
+        val options = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val label = item.optString("label").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            io.github.mangi.eta.agent.display.dashboard.PromptOption(
+                id = "opt_" + (index + 1),
+                label = label.take(40),
+                description = item.optString("description").trim().take(120),
+            )
         }
-        val includeSystem = args.optBoolean("include_system", false)
-        val limit = args.optInt("limit", 10).coerceIn(1, 20)
-        val apps = findAppsByName(query, includeSystem).take(limit)
-        return JSONObject()
-            .put("ok", true)
-            .put("tool", "search_apps")
-            .put("query", query)
-            .put("apps", apps.toJsonArray())
-            .toString()
+        return io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard.ask(
+            context = context,
+            question = question,
+            body = body,
+            options = options,
+            allowMultiple = args.optBoolean("allow_multiple", false),
+            runId = browserRunId,
+        )
     }
 
     private fun launchApp(args: JSONObject): String {
-        val packageName = args.optString("package_name").trim().ifBlank { null }
-        val appName = args.optString("app_name").trim().ifBlank { null }
-        val requestedDisplay = CanvasRoutingPolicy.RequestedDisplay.parse(
-            args.optString("display", "auto"),
-        ) ?: return errorResult("INVALID_ARGUMENT", "display 仅支持 auto、virtual 或 main")
-
-        val app = if (packageName != null) {
-            findAppByPackage(packageName) ?: AppInfo(packageName = packageName, appName = appName ?: packageName)
-        } else {
-            if (appName == null) {
-                return errorResult("INVALID_ARGUMENT", "package_name 和 app_name 至少提供一个")
-            }
-            val matches = findAppsByName(appName, includeSystem = false)
-            val exactMatches = matches.filter { it.appName.equals(appName, ignoreCase = true) }
-            when {
-                exactMatches.size == 1 -> exactMatches.single()
-                matches.size == 1 -> matches.single()
-                matches.isEmpty() -> return errorResult(
-                    code = "APP_NOT_FOUND",
-                    message = "未找到应用：$appName"
-                )
-                else -> return JSONObject()
-                    .put("ok", false)
-                    .put("code", "AMBIGUOUS_APP")
-                    .put("message", "匹配到多个应用，请指定 package_name")
-                    .put("candidates", matches.take(10).toJsonArray())
-                    .toString()
-            }
-        }
-
+        val requested = requestedCanvas(args) ?: return invalidDisplay()
+        if (requested == CanvasRoutingPolicy.RequestedDisplay.MAIN && virtualRouting.requiresVirtual) return strictVirtualError()
+        pinVirtualIfRequested(requested)
+        val app = appLaunchTools.resolveApp(args).let { (app, error) -> app ?: return checkNotNull(error) }
         val context = requireContext()
         val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
         if (launchIntent == null) {
@@ -928,54 +1233,16 @@ internal class AgentLocalTools(
             )
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-
-        if (virtualDisplayEnabled() && requestedDisplay != CanvasRoutingPolicy.RequestedDisplay.MAIN && !rootAvailable()) {
-            io.github.mangi.eta.agent.device.RootAccess.awaitOrRetryIfPreviouslyGranted(context)
-        }
-        val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
-        val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
-            virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
-            requested = requestedDisplay,
-            targetPackage = app.packageName,
-            foregroundPackageOnMainDisplay = mainForegroundPkg,
-            ownPackage = context.packageName,
-        )
-
-        val launchedVirtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            VirtualDisplayController.launchAppOnVirtualDisplay(
-                context = context,
-                packageName = app.packageName,
-                appName = app.appName,
-                launchIntent = launchIntent,
-                rootAvailable = rootAvailable,
-                checkCancellation = ::checkCancellation,
-            )
-        } else {
-            null
-        }
-
-        val finalDisplayId = if (launchedVirtualId != null && CanvasRoutingPolicy.isVirtualDisplay(launchedVirtualId)) {
-            activeDisplayId = launchedVirtualId
-            launchedVirtualId
-        } else {
-            checkCancellation()
-            activeDisplayId = Display.DEFAULT_DISPLAY
-            context.startActivity(launchIntent)
-            Display.DEFAULT_DISPLAY
-        }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
+        val plan = launchPlan(context, requested, app.packageName)
+        routeLaunch("launch_app", requested, plan, launchIntent.component, metadata = {
+            put("app_name", app.appName).put("package_name", app.packageName)
+                .put("target", "virtual_screen")
+            if (!has("launch_status")) put("launch_status", "unconfirmed")
+        })?.let { return it }
+        launchOnMain("launch_app", context, launchIntent)?.let { return it }
+        val finalDisplayId = Display.DEFAULT_DISPLAY
+        val finalCanvas = "main"
+        val canvasReason = plan.reason
 
         val verification = AppLaunchVerification.awaitWindow(
             packageName = app.packageName,
@@ -1003,6 +1270,7 @@ internal class AgentLocalTools(
         return JSONObject()
             .put("ok", true)
             .put("tool", "launch_app")
+            .put("target", "main_screen")
             .put("app_name", app.appName)
             .put("package_name", app.packageName)
             .put("canvas", finalCanvas)
@@ -1018,111 +1286,148 @@ internal class AgentLocalTools(
             .toString()
     }
 
+    private fun requestedCanvas(args: JSONObject) =
+        CanvasRoutingPolicy.RequestedDisplay.parse(args.optString("display", "auto"))
+
+    // A valid explicit virtual request pins the run even if no window can be confirmed.
+    // release_gui only releases the lease; successful present_to_user explicitly hands off the route.
+    private fun pinVirtualIfRequested(requested: CanvasRoutingPolicy.RequestedDisplay) {
+        if (requested == CanvasRoutingPolicy.RequestedDisplay.VIRTUAL) {
+            virtualRouting.selectVirtual(strict = true)
+            invalidateGuiObservations()
+        }
+    }
+
+    private fun strictVirtualError() = errorResult("VIRTUAL_SCREEN_REQUIRED", "本次运行已明确选择灵屏；未操作主屏")
+
+    private fun invalidDisplay() = errorResult("INVALID_ARGUMENT", "display 仅支持 auto、virtual 或 main")
+
+    private fun launchPlan(context: Context, requested: CanvasRoutingPolicy.RequestedDisplay, target: String?): CanvasRoutingPolicy.CanvasLaunchPlan {
+        val settings = virtualScreenSettings()
+        if (requested == CanvasRoutingPolicy.RequestedDisplay.MAIN ||
+            (requested == CanvasRoutingPolicy.RequestedDisplay.AUTO && virtualRouting.usesPrimary)) {
+            return CanvasRoutingPolicy.CanvasLaunchPlan(CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY, "requested_main")
+        }
+        val effectiveRequest = if (virtualRouting.requiresVirtual) CanvasRoutingPolicy.RequestedDisplay.VIRTUAL else requested
+        val explicit = effectiveRequest == CanvasRoutingPolicy.RequestedDisplay.VIRTUAL
+        val continuingVirtual = virtualRouting.target == VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN
+        if (!settings.virtualScreenEnabled && (explicit || continuingVirtual)) {
+            return CanvasRoutingPolicy.CanvasLaunchPlan(CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY, "virtual_disabled")
+        }
+        val enabled = settings.virtualScreenEnabled && (explicit || continuingVirtual || virtualDisplayEnabled())
+        if (enabled && !rootAvailable() && !lsposedAvailable()) RootAccess.awaitOrRetryIfPreviouslyGranted(context)
+        return CanvasRoutingPolicy.decideLaunchPlan(enabled, rootAvailable() || lsposedAvailable(), effectiveRequest, target,
+            AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY),
+            context.packageName)
+    }
+
+    // A virtual failure can request approval, but never submits a main-screen intent.
+    private fun routeLaunch(tool: String, requested: CanvasRoutingPolicy.RequestedDisplay,
+        plan: CanvasRoutingPolicy.CanvasLaunchPlan, component: android.content.ComponentName?, uri: String = "",
+        metadata: JSONObject.() -> Unit = {}): String? {
+        if (plan.reason == "virtual_disabled" && plan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+            return errorResult("VIRTUAL_SCREEN_DISABLED", "后台画布已关闭；未操作主屏")
+        }
+        if (plan.reason == "backend_unavailable") {
+            deviceToolPermissionError("virtual_screen")?.let { return it.content }
+            virtualRouting.selectVirtual(); invalidateGuiObservations()
+            return handleVirtualResult(tool, textResult(errorResult("CANVAS_BACKEND_UNAVAILABLE", "后台画布不可用；未操作主屏"))).content
+        }
+        if (plan.target != CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+            if (virtualRouting.requiresVirtual || requested == CanvasRoutingPolicy.RequestedDisplay.VIRTUAL) {
+                return errorResult("DISPLAY_APP_UNSUPPORTED", "目标不能在后台画布启动；未操作主屏")
+            }
+            return null
+        }
+        val target = component ?: return errorResult("NO_ACTIVITY", "没有确定的目标 Activity")
+        deviceToolPermissionError("virtual_screen")?.let { return it.content }
+        when (val decision = beforeToolExecution("virtual_screen")) {
+            ToolExecutionDecision.Allow -> Unit
+            is ToolExecutionDecision.Reject -> return errorResult(decision.code, decision.message)
+        }
+        checkCancellation()
+        virtualRouting.selectVirtual(); invalidateGuiObservations()
+        val result = virtualUiTools.launchComponent(target.flattenToString(), uri)
+        VirtualScreenSession.recordOperation(virtualScreenOwner, browserRunId, tool, JSONObject(result.content).optBoolean("ok"))
+        val handled = handleVirtualResult(tool, result)
+        val receipt = JSONObject(handled.content)
+        if (receipt.optBoolean("ok")) {
+            receipt.put("tool", tool).put("canvas", "virtual").put("canvas_reason", plan.reason)
+                .put("requires_observation", true).apply(metadata)
+            VirtualScreenSession.displayFor(virtualScreenOwner)?.let { receipt.put("display_id", it.displayId) }
+        }
+        return receipt.toString()
+    }
+
+    private fun launchOnMain(tool: String, context: Context, intent: Intent): String? {
+        if (virtualRouting.requiresVirtual) return strictVirtualError()
+        when (val decision = beforeToolExecution(tool)) {
+            ToolExecutionDecision.Allow -> Unit
+            is ToolExecutionDecision.Reject -> return errorResult(decision.code, decision.message)
+        }
+        checkCancellation()
+        invalidateGuiObservations()
+        primaryObserved.set(false)
+        context.startActivity(intent)
+        if (virtualRouting.usesPrimary) virtualRouting.invalidate() else virtualRouting.selectMain()
+        return null
+    }
+
     private fun presentToUser(args: JSONObject): String {
         val context = requireContext()
-        val reason = args.optString("reason").trim()
-        val vdSnapshot = VirtualDisplayController.snapshots.value
-        val wasVirtual = vdSnapshot.active || CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId)
-        val presented = if (wasVirtual) {
-            VirtualDisplayController.handoffToMainDisplay(context, rootAvailable)
-        } else {
-            true
+        val wasVirtual = virtualRouting.target == VirtualScreenRoutingPolicy.Target.VIRTUAL_SCREEN
+        val info = if (wasVirtual) VirtualScreenSession.displayFor(virtualScreenOwner) else null
+        checkCancellation()
+        val presented = try {
+            if (wasVirtual && info == null) return errorResult("DISPLAY_UNAVAILABLE", "本次灵屏已失效；未展示其他画布")
+            !wasVirtual || io.github.mangi.eta.agent.display.UnifiedCanvasFacade.presentToUser(
+                context, virtualScreenOwner, browserRunId, rootAvailable, expectedSession = info?.sessionId)
+        } finally {
+            virtualRouting.invalidate()
+            invalidateGuiObservations()
+            primaryObserved.set(false)
+            guiControl?.release()
         }
-        activeDisplayId = Display.DEFAULT_DISPLAY
-        return JSONObject()
-            .put("ok", true)
-            .put("tool", "present_to_user")
-            .put("canvas", CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName)
-            .put("display_id", Display.DEFAULT_DISPLAY)
-            .put("presented", presented)
-            .apply {
-                if (vdSnapshot.appName.isNotBlank()) put("app_name", vdSnapshot.appName)
-                if (vdSnapshot.packageName.isNotBlank()) put("package_name", vdSnapshot.packageName)
-                if (reason.isNotBlank()) put("reason", reason)
-            }
+        if (presented && wasVirtual) virtualRouting.selectMain()
+        return JSONObject().put("ok", presented).put("tool", "present_to_user")
+            .put("canvas", if (presented) "main" else "virtual")
+            .put("display_id", if (presented) Display.DEFAULT_DISPLAY else info?.displayId)
+            .put("presented", presented).put("requires_observation", true)
+            .apply { args.optString("reason").trim().takeIf(String::isNotBlank)?.let { put("reason", it) } }
             .toString()
     }
 
     private fun openUri(args: JSONObject): String {
         val uriText = args.optString("uri").trim()
-        if (uriText.isBlank()) {
-            return errorResult("INVALID_ARGUMENT", "uri 不能为空")
-        }
         val uri = Uri.parse(uriText)
-        if (uri.scheme.isNullOrBlank()) {
-            return errorResult("INVALID_ARGUMENT", "uri 缺少 scheme")
-        }
+        val scheme = uri.scheme ?: return errorResult("INVALID_ARGUMENT", "uri 缺少 scheme")
+        val requested = requestedCanvas(args) ?: return invalidDisplay()
+        if (requested == CanvasRoutingPolicy.RequestedDisplay.MAIN && virtualRouting.requiresVirtual) return strictVirtualError()
+        pinVirtualIfRequested(requested)
         val context = requireContext()
-        val intent = Intent(Intent.ACTION_VIEW, uri)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!HookSupport.resolvesActivity(context, intent)) {
-            return errorResult("NO_ACTIVITY", "没有应用可以处理该 URI")
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+            ?: return errorResult("NO_ACTIVITY", "没有应用可以处理该 URI")
+        val plan = launchPlan(context, requested, activity.packageName)
+        val unresolved = activity.packageName == "android" || activity.name.contains("ResolverActivity")
+        if (unresolved && plan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+            return errorResult("AMBIGUOUS_APP", "请先选择默认 URI 处理应用；未操作主屏")
         }
-        if (virtualDisplayEnabled() && !rootAvailable()) {
-            io.github.mangi.eta.agent.device.RootAccess.awaitOrRetryIfPreviouslyGranted(context)
+        val component = if (unresolved) null else android.content.ComponentName(activity.packageName, activity.name)
+        val meta: JSONObject.() -> Unit = {
+            put("scheme", scheme.lowercase(Locale.ROOT))
+            if (scheme.equals("https", true)) put("display_uri", uriText)
         }
-        val resolvedPkg = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
-        val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
-        val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
-            virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
-            requested = CanvasRoutingPolicy.RequestedDisplay.AUTO,
-            targetPackage = resolvedPkg,
-            foregroundPackageOnMainDisplay = mainForegroundPkg,
-            ownPackage = context.packageName,
-        )
-        val virtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            VirtualDisplayController.openUriOnVirtualDisplay(
-                context = context,
-                intent = intent,
-                targetLabel = uri.host ?: uri.scheme.orEmpty(),
-                rootAvailable = rootAvailable,
-                checkCancellation = ::checkCancellation,
-            )
-        } else {
-            null
-        }
-        val finalDisplayId = if (virtualId != null && CanvasRoutingPolicy.isVirtualDisplay(virtualId)) {
-            activeDisplayId = virtualId
-            virtualId
-        } else {
-            checkCancellation()
-            activeDisplayId = Display.DEFAULT_DISPLAY
-            context.startActivity(intent)
-            Display.DEFAULT_DISPLAY
-        }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
-        logger.info("Agent local tool action=open_uri outcome=started canvas=$finalCanvas reason=$canvasReason")
-        return JSONObject()
-            .put("ok", true)
-            .put("tool", "open_uri")
-            .put("scheme", uri.scheme?.lowercase(Locale.ROOT))
-            .put("canvas", finalCanvas)
-            .put("canvas_reason", canvasReason)
-            .put("display_id", finalDisplayId)
-            .also { result ->
-                if (uri.scheme.equals("https", true)) {
-                    result.put("display_uri", uriText)
-                }
-            }
-            .toString()
+        routeLaunch("open_uri", requested, plan, component, uriText, meta)?.let { return it }
+        launchOnMain("open_uri", context, intent)?.let { return it }
+        return JSONObject().put("ok", true).put("tool", "open_uri").put("canvas", "main")
+            .put("display_id", Display.DEFAULT_DISPLAY).put("canvas_reason", plan.reason).apply(meta).toString()
     }
 
     private fun checkRoot(): String {
         val probe = RootAccess.request(requireContext())
-        kotlinx.coroutines.runBlocking {
-            while (probe.isActive && !closed.get()) kotlinx.coroutines.delay(100)
+        runBlocking {
+            while (probe.isActive && !closed.get()) delay(100)
         }
         if (closed.get()) return errorResult("CANCELLED", "已取消等待 Root 检测")
         val state = RootAccess.state.value
@@ -1130,87 +1435,20 @@ internal class AgentLocalTools(
             .put("root_available", state.isGranted).put("status", state.status.name.lowercase(Locale.ROOT))
             .put("checking", state.isChecking).put("su_present", state.suPresent)
             .put("uid", if (state.isGranted) 0 else JSONObject.NULL)
-            .put("message", if (state.isGranted) "已确认 Root 授权；后续新命令默认使用 Root" else
-                "尚未确认 Root 授权；请根据 status 检查授权或检测结果，默认 user 不表示终端不支持 Root")
-            .toString()
-    }
-
-    private fun findAppByPackage(packageName: String): AppInfo? =
-        installedLauncherApps().firstOrNull { it.packageName == packageName }
-
-    private fun findAppsByName(query: String, includeSystem: Boolean): List<AppInfo> {
-        val normalizedQuery = query.normalized()
-        return installedLauncherApps()
-            .asSequence()
-            .filter { includeSystem || !it.isSystemApp }
-            .mapNotNull { app ->
-                val score = app.matchScore(query, normalizedQuery)
-                if (score == Int.MAX_VALUE) null else score to app
-            }
-            .sortedWith(compareBy<Pair<Int, AppInfo>> { it.first }.thenBy { it.second.appName })
-            .map { it.second }
-            .toList()
-    }
-
-    private fun AppInfo.matchScore(rawQuery: String, normalizedQuery: String): Int {
-        val normalizedName = appName.normalized()
-        val normalizedPackage = packageName.normalized()
-        return when {
-            packageName.equals(rawQuery, ignoreCase = true) -> 0
-            appName.equals(rawQuery, ignoreCase = true) -> 1
-            normalizedName == normalizedQuery -> 2
-            normalizedPackage.contains(normalizedQuery) -> 3
-            normalizedName.contains(normalizedQuery) -> 4
-            else -> Int.MAX_VALUE
-        }
-    }
-
-    private fun installedLauncherApps(): List<AppInfo> {
-        val context = requireContext()
-        val packageManager = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolveInfos = packageManager.queryIntentActivities(
-            intent,
-            PackageManager.ResolveInfoFlags.of(0L)
-        )
-        val apps = linkedMapOf<String, AppInfo>()
-        resolveInfos.forEach { resolveInfo ->
-            val activityInfo = resolveInfo.activityInfo ?: return@forEach
-            val applicationInfo = activityInfo.applicationInfo ?: return@forEach
-            val packageName = applicationInfo.packageName ?: return@forEach
-            val appName = resolveInfo.loadLabel(packageManager).toString().trim()
-                .takeIf { it.isNotBlank() }
-                ?: packageName
-            apps.putIfAbsent(
-                packageName,
-                AppInfo(
-                    packageName = packageName,
-                    appName = appName,
-                    isSystemApp = applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
-                )
+            .put(
+                "message",
+                if (state.isGranted) {
+                    "已确认 Root 授权；后续新命令默认使用 Root"
+                } else {
+                    "尚未确认 Root 授权；请根据 status 检查授权或检测结果，默认 user 不表示终端不支持 Root"
+                },
             )
-        }
-        return apps.values.toList()
+            .toString()
     }
 
     private fun requireContext(): Context =
         AgentAppContext.resolve()
             ?: error("无法获取 Android 进程 Context")
-
-    private fun List<AppInfo>.toJsonArray(): JSONArray =
-        JSONArray().also { array ->
-            forEach { app ->
-                array.put(
-                    JSONObject()
-                        .put("app_name", app.appName)
-                        .put("package_name", app.packageName)
-                        .put("is_system_app", app.isSystemApp)
-                )
-            }
-        }
-
-    private fun String.normalized(): String =
-        trim().lowercase(Locale.ROOT)
 
     private fun String.isOkJson(): Boolean =
         runCatching { JSONObject(this).optBoolean("ok", false) }.getOrDefault(false)
@@ -1250,443 +1488,6 @@ internal class AgentLocalTools(
         }
     }
 
-    // ==================== Skills tools ====================
-
-    private fun skillsList(args: JSONObject): String {
-        if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
-        val indexService = skillIndexService
-            ?: return errorResult("SKILLS_UNAVAILABLE", "技能服务未初始化")
-        val query = args.optString("query").trim().lowercase()
-        val limit = args.optInt("limit", 50).coerceIn(1, 200)
-        val entries = indexService.listInstalledSkills()
-            .filter { entry -> SkillCompatibilityChecker.evaluate(entry).available }
-            .filter { entry -> isVisibleInCurrentRun(entry.id) }
-            .filter { entry ->
-                if (query.isBlank()) true
-                else listOf(entry.id, entry.name, entry.description, entry.skillFilePath, entry.rootPath)
-                    .any { it.lowercase().contains(query) }
-            }
-            .take(limit)
-        val items = JSONArray()
-        entries.forEach { entry ->
-            val capabilities = JSONArray()
-            if (entry.hasScripts) capabilities.put("scripts")
-            if (entry.hasReferences) capabilities.put("references")
-            if (entry.hasAssets) capabilities.put("assets")
-            if (entry.hasEvals) capabilities.put("evals")
-            items.put(
-                JSONObject()
-                    .put("id", entry.id)
-                    .put("name", entry.name)
-                    .put("description", entry.description)
-                    .put("enabled", entry.enabled)
-                    .put("source", entry.source)
-                    .put("rootPath", entry.rootPath)
-                    .put("skillFilePath", entry.skillFilePath)
-                    .put("capabilities", capabilities)
-            )
-        }
-        return JSONObject()
-            .put("ok", true)
-            .put("query", query)
-            .put("count", entries.size)
-            .put("items", items)
-            .toString()
-    }
-
-    private fun skillsRead(args: JSONObject): String {
-        if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
-        val indexService = skillIndexService
-            ?: return errorResult("SKILLS_UNAVAILABLE", "技能服务未初始化")
-        val loader = skillLoader
-            ?: return errorResult("SKILLS_UNAVAILABLE", "技能加载器未初始化")
-        val skillId = args.optString("skillId").trim()
-        if (skillId.isBlank()) return errorResult("MISSING_PARAM", "缺少 skillId")
-        val maxChars = args.optInt("maxChars", 16_000).coerceIn(512, 64_000)
-        val entry = indexService.findInstalledSkill(skillId)
-            ?: return errorResult("NOT_FOUND", "未找到 skill：$skillId")
-        if (!isVisibleInCurrentRun(entry.id)) return nextTurnRequired(entry.id)
-        val compat = SkillCompatibilityChecker.evaluate(entry)
-        if (!compat.available) return errorResult("INCOMPATIBLE", compat.reason ?: "当前环境不可用")
-        val resolved = loader.load(entry, "agent 主动读取 skill")
-            ?: return errorResult("READ_FAILED", "读取 SKILL.md 失败：${entry.skillFilePath}")
-        val body = if (resolved.bodyMarkdown.length <= maxChars) {
-            resolved.bodyMarkdown
-        } else {
-            resolved.bodyMarkdown.take(maxChars) + "\n..."
-        }
-        val references = JSONArray()
-        resolved.loadedReferences.forEach { references.put(it) }
-        val frontmatter = JSONObject()
-        resolved.frontmatter.forEach { (k, v) -> frontmatter.put(k, v) }
-        return JSONObject()
-            .put("ok", true)
-            .put("id", entry.id)
-            .put("name", entry.name)
-            .put("description", entry.description)
-            .put("rootPath", entry.rootPath)
-            .put("skillFilePath", entry.skillFilePath)
-            .put("scriptsDir", resolved.scriptsDir ?: JSONObject.NULL)
-            .put("assetsDir", resolved.assetsDir ?: JSONObject.NULL)
-            .put("references", references)
-            .put("frontmatter", frontmatter)
-            .put("bodyMarkdown", body)
-            .toString()
-    }
-
-    private fun skillsReadResource(args: JSONObject): String {
-        if (skillTreeMutationUncertain.get()) return nextTurnRequired("Skill 树")
-        val indexService = skillIndexService
-            ?: return errorResult("SKILLS_UNAVAILABLE", "技能服务未初始化")
-        val reader = skillResourceReader
-            ?: return errorResult("SKILLS_UNAVAILABLE", "Skill 资源读取器未初始化")
-        val skillId = args.getString("skillId").trim()
-        val relativePath = args.getString("relativePath").trim()
-        val maxChars = args.optInt("maxChars", 16_000).coerceIn(512, 64_000)
-        val entry = indexService.findInstalledSkill(skillId)
-            ?: return errorResult("NOT_FOUND", "未找到已启用 Skill：$skillId")
-        if (!isVisibleInCurrentRun(entry.id)) return nextTurnRequired(entry.id)
-        val compatibility = SkillCompatibilityChecker.evaluate(entry)
-        if (!compatibility.available) {
-            return errorResult(
-                "INCOMPATIBLE",
-                compatibility.reason ?: "当前环境不可用",
-            )
-        }
-        return when (val result = reader.readText(entry, relativePath)) {
-            is SkillResourceReadResult.Success -> {
-                val truncated = result.text.length > maxChars
-                val visibleText = if (truncated) {
-                    result.text.take(maxChars).let { prefix ->
-                        if (prefix.lastOrNull()?.isHighSurrogate() == true) {
-                            prefix.dropLast(1)
-                        } else {
-                            prefix
-                        }
-                    }
-                } else {
-                    result.text
-                }
-                JSONObject()
-                    .put("ok", true)
-                    .put("skillId", entry.id)
-                    .put("relativePath", result.relativePath)
-                    .put("text", visibleText)
-                    .put("truncated", truncated)
-                    .put("totalChars", result.text.length)
-                    .toString()
-            }
-            is SkillResourceReadResult.Failure -> errorResult(
-                code = result.error.code.name,
-                message = result.error.message,
-            )
-        }
-    }
-
-    private fun skillsListCurated(): String {
-        val source = githubSkillSource
-            ?: return errorResult("SKILL_INSTALLER_UNAVAILABLE", "GitHub Skill 服务未初始化")
-        return skillSourceResult {
-            val inspection = source.listCurated()
-            rememberInspection(
-                repository = GitHubSkillRepositoryParser.parse(inspection.repository),
-                inspection = inspection,
-                rememberDefault = true,
-            )
-            inspectionResult(inspection)
-        }
-    }
-
-    private fun skillsInspectGitHub(args: JSONObject): String {
-        val source = githubSkillSource
-            ?: return errorResult("SKILL_INSTALLER_UNAVAILABLE", "GitHub Skill 服务未初始化")
-        return skillSourceResult {
-            val repository = GitHubSkillRepositoryParser.resolve(
-                repository = args.getString("repository"),
-                explicitRef = args.optString("ref").takeIf { args.has("ref") },
-                explicitPath = args.optString("path").takeIf { args.has("path") },
-            )
-            val inspection = source.inspect(repository)
-            rememberInspection(
-                repository = repository,
-                inspection = inspection,
-                rememberDefault = repository.ref == null,
-            )
-            inspectionResult(inspection)
-        }
-    }
-
-    private fun skillsInstallFromGitHub(args: JSONObject): String {
-        val replaceExisting = args.optBoolean("replaceExisting", false)
-        return skillSourceResult {
-            val requestedRepository = GitHubSkillRepositoryParser.resolve(
-                repository = args.getString("repository"),
-                explicitRef = args.optString("ref").takeIf { args.has("ref") },
-                explicitPath = null,
-            )
-            val pathsJson = args.getJSONArray("paths")
-            val selectedPaths = (0 until pathsJson.length()).map { index ->
-                GitHubSkillRepositoryParser.normalizeRelativePath(pathsJson.getString(index))
-            }
-            if (replaceExisting && selectedPaths.size != 1) {
-                return@skillSourceResult errorResult(
-                    "SKILL_REPLACE_SCOPE_TOO_BROAD",
-                    "一次只能替换一个 Skill 路径；请逐个重试",
-                )
-            }
-            val expectedReplacementId = args.optString("expectedReplacementId").trim()
-            val repository = if (replaceExisting) {
-                validateReplacementReplay(
-                    requestedRepository = requestedRepository,
-                    selectedPaths = selectedPaths,
-                    expectedReplacementId = expectedReplacementId,
-                )?.let { return@skillSourceResult it }
-                requestedRepository.copy(ref = pendingSkillConflict.get()!!.commitSha)
-            } else {
-                val snapshot = inspectedGitHubSnapshots[
-                    inspectionKey(requestedRepository.slug, requestedRepository.ref)
-                ] ?: return@skillSourceResult errorResult(
-                    "SKILL_INSPECTION_REQUIRED",
-                    "安装前必须在本轮先检查同一仓库与 ref 的 Skill 候选",
-                )
-                val invalidSelection = selectedPaths.firstOrNull {
-                    it !in snapshot.candidatesByPath
-                }
-                if (invalidSelection != null) {
-                    return@skillSourceResult errorResult(
-                        "INVALID_SKILL_SELECTION",
-                        "所选路径不在本轮检查返回的候选中：$invalidSelection",
-                    )
-                }
-                val snapshotPrefix = snapshot.prefix
-                if (
-                    snapshotPrefix != null &&
-                    selectedPaths.any {
-                        it != snapshotPrefix && !it.startsWith("$snapshotPrefix/")
-                    }
-                ) {
-                    return@skillSourceResult errorResult(
-                        "INVALID_SKILL_SELECTION",
-                        "所选路径不在本轮检查的目录范围内",
-                    )
-                }
-                requestedRepository.copy(ref = snapshot.commitSha)
-            }
-            val prefix = requestedRepository.path?.takeUnless { it == "." }
-            if (
-                prefix != null &&
-                selectedPaths.any { it != prefix && !it.startsWith("$prefix/") }
-            ) {
-                return@skillSourceResult errorResult(
-                    "INVALID_SKILL_SELECTION",
-                    "所选路径不在 GitHub URL 指定目录内",
-                )
-            }
-            val source = githubSkillSource
-                ?: return@skillSourceResult errorResult(
-                    "SKILL_INSTALLER_UNAVAILABLE",
-                    "GitHub Skill 服务未初始化",
-                )
-            val installer = skillPackageInstaller
-                ?: return@skillSourceResult errorResult(
-                    "SKILL_INSTALLER_UNAVAILABLE",
-                    "Skill 安装器未初始化",
-                )
-            source.downloadArchive(repository).use { archive ->
-                if (closed.get()) {
-                    return@skillSourceResult errorResult(
-                        "SKILL_INSTALL_CANCELLED",
-                        "Skill 安装已取消，未提交文件",
-                    )
-                }
-                val result = installer.installRepositoryZip(
-                    openStream = { archive.file.inputStream() },
-                    selectedPaths = selectedPaths,
-                    replaceUserSkills = replaceExisting,
-                    expectedReplacementIds = if (replaceExisting) {
-                        setOf(expectedReplacementId)
-                    } else {
-                        emptySet()
-                    },
-                    isCancelled = closed::get,
-                )
-                installResult(
-                    result = result,
-                    repository = archive.repository,
-                    ref = archive.ref,
-                    commitSha = archive.commitSha,
-                    selectedPaths = selectedPaths,
-                )
-            }
-        }
-    }
-
-    private fun inspectionResult(
-        inspection: io.github.mangi.eta.agent.skill.GitHubSkillInspection,
-    ): String {
-        val installedIds = skillIndexService
-            ?.listSkillsForManagement()
-            .orEmpty()
-            .filter { it.installed }
-            .mapTo(mutableSetOf()) { SkillParser.normalizeSkillLookup(it.id) }
-        val items = JSONArray()
-        inspection.candidates.forEach { candidate ->
-            items.put(
-                JSONObject()
-                    .put("name", candidate.name)
-                    .put("path", candidate.path)
-                    .put(
-                        "installed",
-                        SkillParser.normalizeSkillLookup(candidate.name) in installedIds,
-                    ),
-            )
-        }
-        return JSONObject()
-            .put("ok", true)
-            .put("repository", inspection.repository)
-            .put("ref", inspection.ref)
-            .put("commitSha", inspection.commitSha)
-            .put("prefix", inspection.prefix ?: JSONObject.NULL)
-            .put("count", inspection.candidates.size)
-            .put("items", items)
-            .toString()
-    }
-
-    private fun rememberInspection(
-        repository: GitHubSkillRepository,
-        inspection: GitHubSkillInspection,
-        rememberDefault: Boolean,
-    ) {
-        val snapshot = GitHubInspectionSnapshot(
-            commitSha = inspection.commitSha,
-            prefix = inspection.prefix,
-            candidatesByPath = inspection.candidates.associate { it.path to it.name },
-        )
-        inspectedGitHubSnapshots[inspectionKey(repository.slug, repository.ref)] = snapshot
-        inspectedGitHubSnapshots[inspectionKey(repository.slug, inspection.ref)] = snapshot
-        inspectedGitHubSnapshots[inspectionKey(repository.slug, inspection.commitSha)] = snapshot
-        if (rememberDefault) {
-            inspectedGitHubSnapshots[inspectionKey(repository.slug, null)] = snapshot
-        }
-    }
-
-    private fun inspectionKey(repository: String, ref: String?): String =
-        "${repository.lowercase(Locale.ROOT)}@${ref.orEmpty()}"
-
-    private fun validateReplacementReplay(
-        requestedRepository: GitHubSkillRepository,
-        selectedPaths: List<String>,
-        expectedReplacementId: String,
-    ): String? {
-        val pending = pendingSkillConflict.get() ?: return errorResult(
-            "SKILL_REPLACE_CAPABILITY_REQUIRED",
-            "没有可供精确重放的 Skill 冲突",
-        )
-        if (
-            !requestedRepository.slug.equals(pending.repository, ignoreCase = true) ||
-            requestedRepository.ref != pending.commitSha ||
-            selectedPaths.singleOrNull() != pending.selectedPath ||
-            expectedReplacementId != pending.expectedReplacementId
-        ) {
-            return errorResult(
-                "SKILL_REPLACE_CAPABILITY_MISMATCH",
-                "覆盖参数必须精确重放冲突结果中的仓库、commitSha、路径与 Skill ID",
-            )
-        }
-        return null
-    }
-
-    private fun isVisibleInCurrentRun(skillId: String): Boolean {
-        val normalized = SkillParser.normalizeSkillLookup(skillId)
-        return normalized in runAvailableSkillIds && normalized !in mutatedSkillIds
-    }
-
-    private fun nextTurnRequired(skillId: String): String = errorResult(
-        "NEXT_TURN_REQUIRED",
-        "Skill $skillId 在本轮已安装或变更，将从下一轮对话开始可用",
-    )
-
-    private fun installResult(
-        result: SkillInstallResult,
-        repository: String,
-        ref: String,
-        commitSha: String,
-        selectedPaths: List<String>,
-    ): String = when (result) {
-        is SkillInstallResult.Success -> {
-            pendingSkillConflict.set(null)
-            val installed = JSONArray()
-            result.installed.forEach { skill ->
-                mutatedSkillIds += SkillParser.normalizeSkillLookup(skill.id)
-                installed.put(
-                    JSONObject()
-                        .put("id", skill.id)
-                        .put("name", skill.name),
-                )
-            }
-            JSONObject()
-                .put("ok", true)
-                .put("repository", repository)
-                .put("ref", ref)
-                .put("commitSha", commitSha)
-                .put("selectedPaths", JSONArray(selectedPaths))
-                .put("installed", installed)
-                .put("available", "next_turn")
-                .put("scriptsExecuted", false)
-                .put("message", "Skill 已安装并启用，将从下一轮对话开始可用；安装过程未执行脚本")
-                .toString()
-        }
-        is SkillInstallResult.Conflict -> {
-            val conflicts = JSONArray()
-            result.conflicts.forEach { conflict ->
-                conflicts.put(
-                    JSONObject()
-                        .put("id", conflict.id)
-                        .put("name", conflict.name)
-                        .put("replaceAllowed", conflict.replaceAllowed),
-                )
-            }
-            pendingSkillConflict.set(
-                result.conflicts.singleOrNull()
-                    ?.takeIf { it.replaceAllowed && selectedPaths.size == 1 }
-                    ?.let { conflict ->
-                        PendingSkillConflictCapability(
-                            repository = repository,
-                            commitSha = commitSha,
-                            selectedPath = selectedPaths.single(),
-                            expectedReplacementId = conflict.id,
-                            expectedReplacementName = conflict.name,
-                        )
-                    },
-            )
-            JSONObject()
-                .put("ok", false)
-                .put("code", "SKILL_CONFLICT")
-                .put("message", "Skill 已存在；可替换的单个用户 Skill 可按返回参数直接重试，内置 Skill 不可覆盖")
-                .put("repository", repository)
-                .put("ref", ref)
-                .put("commitSha", commitSha)
-                .put("selectedPaths", JSONArray(selectedPaths))
-                .put("conflicts", conflicts)
-                .toString()
-        }
-        is SkillInstallResult.Failure -> {
-            if (result.error.code == SkillInstallErrorCode.COMMIT_FAILED) {
-                skillTreeMutationUncertain.set(true)
-            }
-            errorResult(
-                code = result.error.code.name,
-                message = result.error.message,
-            )
-        }
-    }
-
-    private inline fun skillSourceResult(block: () -> String): String = try {
-        block()
-    } catch (failure: GitHubSkillSourceException) {
-        errorResult(failure.code, failure.message ?: "GitHub Skill 请求失败")
-    }
-
     private fun errorResult(code: String, message: String): String =
         JSONObject()
             .put("ok", false)
@@ -1699,28 +1500,18 @@ internal class AgentLocalTools(
 
     private data class ScreenPoint(val x: Int, val y: Int)
 
-    private class InvalidToolArgumentException(message: String) : IllegalArgumentException(message)
-
-    private class ActiveDisplayUnavailableException : IllegalStateException(
-        "当前虚拟屏已关闭，旧观察已失效；请重新启动目标应用后再观察和操作",
-    )
-
     private data class PublishedObservation(
         val elements: RootShellDeviceController.ElementObservation? = null,
         val coordinateSpace: RootShellDeviceController.CoordinateSpace? = null,
         val generation: Long? = null,
-    )
-
-    private data class GitHubInspectionSnapshot(
-        val commitSha: String,
-        val prefix: String?,
-        val candidatesByPath: Map<String, String>,
+        val risk: GuiRiskObservation? = null,
     )
 
     /** 手势经过状态胶囊时让它暂时穿透并淡出；在虚拟屏内操作时不干扰物理屏胶囊。 */
     private fun <T> clearOverlay(displayId: Int, vararg points: ScreenPoint, gesture: () -> T): T {
+        val checkedGesture = { checkCancellation(); gesture() }
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            return gesture()
+            return checkedGesture()
         }
         val area = Rect(
             points.minOf { it.x },
@@ -1728,7 +1519,7 @@ internal class AgentLocalTools(
             points.maxOf { it.x } + 1,
             points.maxOf { it.y } + 1,
         )
-        return AgentOverlayClearance.around(area, gesture)
+        return AgentOverlayClearance.around(area, checkedGesture)
     }
 
     private fun showTap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY) {
@@ -1767,14 +1558,9 @@ internal class AgentLocalTools(
         }
     }
 
-    private data class AppInfo(
-        val packageName: String,
-        val appName: String,
-        val isSystemApp: Boolean = false
-    )
-
     private companion object {
-        val DEVICE_DIRECT_TOOL_NAMES = io.github.mangi.eta.agent.model.AgentPhoneToolCatalog.direct + setOf(
+        val DEVICE_DIRECT_TOOL_NAMES = AgentPhoneToolCatalog.direct + setOf(
+            "virtual_screen", "lingscreen_open_app", "tap_smart",
             "set_alarm",
             "set_timer",
             "device_status",
@@ -1785,7 +1571,7 @@ internal class AgentLocalTools(
             "media_control",
             "set_volume",
         )
-        val DEVICE_SENSITIVE_READ_TOOL_NAMES = io.github.mangi.eta.agent.context.PersonalSearchTools.names + io.github.mangi.eta.agent.model.AgentPhoneToolCatalog.reads + setOf(
+        val DEVICE_SENSITIVE_READ_TOOL_NAMES = PersonalSearchTools.names + AgentPhoneToolCatalog.reads + setOf(
             "search_notes", "search_system_memories",
             "get_setting",
             "wifi_credentials",
@@ -1819,7 +1605,7 @@ internal class AgentLocalTools(
             "search_qq_chat_images",
             "search_wechat_chat_images",
         )
-        val DEVICE_SENSITIVE_ACTION_TOOL_NAMES = io.github.mangi.eta.agent.model.AgentPhoneToolCatalog.writes + setOf(
+        val DEVICE_SENSITIVE_ACTION_TOOL_NAMES = AgentPhoneToolCatalog.writes + setOf(
             "set_setting",
             "set_device_state",
             "app_state_control",
@@ -1830,7 +1616,6 @@ internal class AgentLocalTools(
         val MEMORY_TOOL_NAMES = setOf("memory_get", "memory_write")
     }
 }
-
 private val AFTER_ACTION_OPTIONS = AgentScreenObservationContract.Options(
     includeScreenshot = false,
     includeUiTree = true,

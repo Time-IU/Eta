@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,7 +58,6 @@ import com.itos.coui.scroll.CouiOverscrollEffect
 import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.shape.CouiCapsuleShape
-import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
@@ -83,11 +84,15 @@ internal fun rememberCouiSystemToolbarStyle(
     val contour = LocalCouiContourGlowEnabled.current
     val textStyle = rememberCouiTextStyle(CouiTextKind.TopBar)
     return CouiTopAppBarButtonDefaults.style(dark).copy(
+        circleShape = RoundedCornerShape(12.dp),
         contentColor = colors.title,
         textStyle = textStyle,
         cursorColor = colors.accent,
         material = { CouiTopAppBarButtonDefaults.systemMaterial(dark, it) },
-        shadow = { CouiTopAppBarButtonDefaults.shadow(dark, it, density, contour, alphaScale = 1f) },
+        shadow = {
+            CouiTopAppBarButtonDefaults.shadow(dark, it, density, contour, alphaScale = 1f)
+                .copy(smoothCorner = true)
+        },
     )
 }
 
@@ -153,7 +158,7 @@ internal fun CouiTopAppBarIconButton(
         Box(
             modifier = modifier
                 .size(48.dp)
-                .clip(CouiShape(24.dp, 2f))
+                .clip(RoundedCornerShape(12.dp))
                 .couiButtonFeedback(dark, source, enabled)
                 .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
                 .then(
@@ -249,6 +254,8 @@ internal fun CouiScaffoldPage(
     colors: CouiPageColors = CouiPageDefaults.themeColors(dark),
     scrollState: ScrollState = rememberScrollState(),
     compactTitle: Boolean = false,
+    expandedTitleStyle: TextStyle? = null,
+    expandedTitleStyleTransform: (TextStyle) -> TextStyle = { it },
     actions: @Composable RowScope.() -> Unit = {},
     overscrollEffect: CouiOverscrollEffect? = rememberCouiOverscrollEffect(),
     floatingAction: (@Composable BoxScope.() -> Unit)? = null,
@@ -302,7 +309,9 @@ internal fun CouiScaffoldPage(
                     title = {
                         BasicText(
                             text = title,
-                            style = LocalCouiTextStyle.current,
+                            style = expandedTitleStyleTransform(
+                                expandedTitleStyle ?: LocalCouiTextStyle.current,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -350,6 +359,7 @@ internal fun CouiLazyScaffoldPage(
     actions: @Composable RowScope.() -> Unit = {},
     floatingAction: (@Composable BoxScope.() -> Unit)? = null,
     overlay: @Composable () -> Unit = {},
+    topBarBottomContent: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val useCompact = compactTitle || rememberIsWideScreen()
@@ -380,37 +390,40 @@ internal fun CouiLazyScaffoldPage(
         containerColor = colors.background,
         floatingActionButton = floatingAction,
         topBar = {
-            if (useCompact) {
-                TopAppBar(
-                    title = {
-                        BasicText(
-                            text = title,
-                            style = LocalCouiTextStyle.current,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = navigation,
-                    actions = topBarActions,
-                    dark = dark,
-                    colors = barColors,
-                )
-            } else {
-                LargeTopAppBar(
-                    title = {
-                        BasicText(
-                            text = title,
-                            style = LocalCouiTextStyle.current,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = navigation,
-                    actions = topBarActions,
-                    scrollBehavior = behavior,
-                    dark = dark,
-                    colors = barColors,
-                )
+            Column {
+                if (useCompact) {
+                    TopAppBar(
+                        title = {
+                            BasicText(
+                                text = title,
+                                style = LocalCouiTextStyle.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = navigation,
+                        actions = topBarActions,
+                        dark = dark,
+                        colors = barColors,
+                    )
+                } else {
+                    LargeTopAppBar(
+                        title = {
+                            BasicText(
+                                text = title,
+                                style = LocalCouiTextStyle.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = navigation,
+                        actions = topBarActions,
+                        scrollBehavior = behavior,
+                        dark = dark,
+                        colors = barColors,
+                    )
+                }
+                topBarBottomContent()
             }
         },
     ) { innerPadding ->
@@ -452,6 +465,8 @@ internal fun CouiScaffold(
     canScroll: () -> Boolean = { true },
     actions: @Composable RowScope.() -> Unit = {},
     floatingAction: (@Composable BoxScope.() -> Unit)? = null,
+    topBarBottomContent: @Composable () -> Unit = {},
+    overlay: @Composable () -> Unit = {},
     content: @Composable (
         contentPadding: PaddingValues,
         rawPadding: PaddingValues,
@@ -482,37 +497,40 @@ internal fun CouiScaffold(
         containerColor = colors.background,
         floatingActionButton = floatingAction,
         topBar = {
-            if (useCompact) {
-                TopAppBar(
-                    title = {
-                        BasicText(
-                            text = title,
-                            style = LocalCouiTextStyle.current,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = navigation,
-                    actions = topBarActions,
-                    dark = dark,
-                    colors = barColors,
-                )
-            } else {
-                LargeTopAppBar(
-                    title = {
-                        BasicText(
-                            text = title,
-                            style = LocalCouiTextStyle.current,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = navigation,
-                    actions = topBarActions,
-                    scrollBehavior = behavior,
-                    dark = dark,
-                    colors = barColors,
-                )
+            Column {
+                if (useCompact) {
+                    TopAppBar(
+                        title = {
+                            BasicText(
+                                text = title,
+                                style = LocalCouiTextStyle.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = navigation,
+                        actions = topBarActions,
+                        dark = dark,
+                        colors = barColors,
+                    )
+                } else {
+                    LargeTopAppBar(
+                        title = {
+                            BasicText(
+                                text = title,
+                                style = LocalCouiTextStyle.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        navigationIcon = navigation,
+                        actions = topBarActions,
+                        scrollBehavior = behavior,
+                        dark = dark,
+                        colors = barColors,
+                    )
+                }
+                topBarBottomContent()
             }
         },
     ) { innerPadding ->
@@ -522,6 +540,7 @@ internal fun CouiScaffold(
         WidePageContent { sidePadding ->
             content(contentPadding, innerPadding, behavior?.nestedScrollConnection, sidePadding)
         }
+        overlay()
     }
 }
 

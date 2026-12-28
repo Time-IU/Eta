@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_icon_title">Home screen icon</string>
+    <string name="launcher_icon_hint">Previews show the original artwork. Your launcher may crop the icon or take a moment to refresh.</string>
+    <string name="launcher_icon_failed">Could not change the home screen icon.</string>
+</resources>

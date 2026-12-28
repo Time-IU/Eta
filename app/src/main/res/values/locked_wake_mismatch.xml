@@ -1,0 +1,3 @@
+<resources>
+    <string name="locked_wake_mismatch_notice">Voice mismatch. Please say the wake phrase again.</string>
+</resources>

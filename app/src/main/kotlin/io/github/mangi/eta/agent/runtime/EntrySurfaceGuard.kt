@@ -1,10 +1,12 @@
 package io.github.mangi.eta.agent.runtime
 
+import io.github.mangi.eta.BuildConfig
 import android.os.SystemClock
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.accessibility.PackageWindowVisibility
 import io.github.mangi.eta.core.AgentLogger
 import java.util.concurrent.atomic.AtomicBoolean
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 
 /**
  * 把外部入口从前台工具的真实操作对象中隔离开。
@@ -134,7 +136,7 @@ internal class EntrySurfaceGuard private constructor(
             return EntrySurfaceGuard(packageName, logger, ownedSurfaceDismissal)
         }
 
-        private const val ETA_PACKAGE_NAME = "io.github.mangi.eta"
+        private val ETA_PACKAGE_NAME = BuildConfig.APPLICATION_ID
         private const val NANOS_PER_MILLISECOND = 1_000_000L
     }
 }

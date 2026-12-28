@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.branding.etaBrand
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -52,8 +53,7 @@ internal class ReadAloudPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(0xFF4285F4.toInt())
+                .etaBrand(this)
             .setContentTitle(getString(R.string.read_aloud_notification_title))
             .setContentIntent(open)
             .setOngoing(true)

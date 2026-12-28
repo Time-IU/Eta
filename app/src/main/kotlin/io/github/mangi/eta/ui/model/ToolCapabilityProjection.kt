@@ -34,6 +34,7 @@ internal fun toolCardAction(id: String, capabilities: AgentToolCapabilities): Ag
         "ROOT_REQUIRED", "DEVICE_UNSUPPORTED" -> AgentToolsAction.OpenEnhancements
         null -> when {
             id == "web_search" || id == "fetch_url" -> AgentToolsAction.OpenWebToolsSettings
+            id == "generate_image" -> AgentToolsAction.OpenImageGenSettings
             id.startsWith("browser_") -> AgentToolsAction.OpenBrowser
             !capabilities.rootAvailable && requirement.rootRequirement == RootRequirement.PARTIAL ->
                 AgentToolsAction.OpenEnhancements
@@ -42,3 +43,7 @@ internal fun toolCardAction(id: String, capabilities: AgentToolCapabilities): Ag
         else -> AgentToolsAction.OpenPermissions
     }
 }
+
+/** Equality of visible tool identities, independent of current enable switches or titles. */
+internal fun toolScopeDiffers(current: List<ToolGroupUi>, all: List<ToolGroupUi>): Boolean =
+    current.flatMap { it.tools }.map { it.id }.toSet() != all.flatMap { it.tools }.map { it.id }.toSet()

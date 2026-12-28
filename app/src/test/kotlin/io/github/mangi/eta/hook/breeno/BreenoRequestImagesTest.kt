@@ -2,7 +2,7 @@ package io.github.mangi.eta.hook.breeno
 
 import android.graphics.Bitmap
 import android.util.Base64
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.io.ByteArrayOutputStream
 import kotlin.random.Random
 
@@ -11,11 +11,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@RunWith(EtaRobolectricTestRunner::class)
+@Config(sdk = [36])
 class BreenoRequestImagesTest {
     @Test
     fun structuredTextIsParsedOnlyWhenResolved() {

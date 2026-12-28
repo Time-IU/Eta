@@ -1,0 +1,8 @@
+<resources>
+    <string name="usage_provenance_recorded">Provider: %1$s · API base URL: %2$s</string>
+    <string name="usage_provenance_inferred">Inferred from current configuration: %1$s · API base URL: %2$s</string>
+    <string name="usage_provenance_unknown">Source unknown</string>
+    <string name="usage_provenance_unknown_provider">Unknown provider</string>
+    <string name="usage_provenance_no_api_base">Unavailable</string>
+    <string name="usage_provenance_export_summary">Share a CSV of usage records. Provider details and API URLs are not included.</string>
+</resources>

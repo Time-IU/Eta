@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_svg_preview">Preview SVG</string>
+    <string name="markdown_svg_source">Show source</string>
+    <string name="markdown_svg_transparent">Background: transparent</string>
+    <string name="markdown_svg_grid">Background: grid</string>
+    <string name="markdown_svg_white">Background: white</string>
+    <string name="markdown_svg_black">Background: black</string>
+    <string name="markdown_svg_gestures">Pinch to zoom, drag to pan, double-tap to reset</string>
+    <string name="markdown_svg_save_svg">Save SVG</string>
+    <string name="markdown_svg_save_png">Save HD PNG</string>
+    <string name="markdown_svg_saved_svg">SVG saved in Download/Eta</string>
+    <string name="markdown_svg_saved_png">Transparent PNG saved in Pictures/Eta</string>
+    <string name="markdown_svg_save_failed">Could not save the image</string>
+    <string name="markdown_svg_error">Unsafe, unsupported or oversized SVG. Source is still available.</string>
+    <string name="markdown_svg_unsupported_attribute">SVG contains an unsupported attribute. Source is still available.</string>
+    <string name="markdown_svg_malformed">The SVG XML is malformed. Source is still available.</string>
+    <string name="markdown_svg_size_limit">SVG exceeds the preview size limit. Source is still available.</string>
+    <string name="markdown_svg_busy">Too many SVG previews are open. Close one and retry.</string>
+    <string name="markdown_svg_compat">Compatibility view</string>
+    <string name="markdown_svg_native">Native view</string>
+    <string name="markdown_svg_compat_error">Compatibility view unavailable.</string>
+    <string name="markdown_svg_native_error">Native preview unavailable. Try compatibility view or save the validated SVG.</string>
+    <string name="markdown_svg_saved_preview">HD unavailable. Preview-size PNG saved in Pictures/Eta.</string>
+</resources>

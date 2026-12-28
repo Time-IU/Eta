@@ -1,8 +1,15 @@
 package io.github.mangi.eta.ui.markdown
 
+import androidx.compose.ui.semantics.Role
+import io.github.mangi.eta.ui.components.ChatBodySearchHit
+import io.github.mangi.eta.ui.components.rememberChatSearchTextBinding
+import io.github.mangi.eta.ui.components.withChatSearchHighlight
+import io.github.mangi.eta.ui.components.custom.rememberMessageSentenceBinding
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -74,7 +81,6 @@ import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -93,8 +99,14 @@ internal fun MarkdownContent(
     style: MarkdownStyle,
     modifier: Modifier = Modifier,
     reveal: SmoothTextRevealCoordinator? = null,
+    highlight: IntRange? = null,
+    onTaskToggle: ((Int) -> Unit)? = null,
+    codeWrap: Boolean = false,
+    searchHit: ChatBodySearchHit? = null,
 ) {
-    val scope = remember(style, reveal) { MarkdownRenderScope(style, reveal) }
+    val scope = remember(style, reveal, highlight, onTaskToggle, codeWrap, searchHit) {
+        MarkdownRenderScope(style, reveal, highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap, searchHit = searchHit)
+    }
     MarkdownBlockColumn(blocks = document.blocks, scope = scope, compact = false, modifier = modifier)
 }
 
@@ -162,8 +174,13 @@ private class MarkdownRenderScope(
     val style: MarkdownStyle,
     val reveal: SmoothTextRevealCoordinator?,
     val inQuote: Boolean = false,
+    val highlight: IntRange? = null,
+    val onTaskToggle: ((Int) -> Unit)? = null,
+    val codeWrap: Boolean = false,
+    val searchHit: ChatBodySearchHit? = null,
 ) {
-    fun quoted() = MarkdownRenderScope(style.quoted(), reveal, inQuote = true)
+    fun quoted() = MarkdownRenderScope(style.quoted(), reveal, inQuote = true,
+        highlight = highlight, onTaskToggle = onTaskToggle, codeWrap = codeWrap, searchHit = searchHit)
 }
 
 /** 嵌套列表的层级只影响 marker 字形，用 CompositionLocal 传递，块组件不必逐层转发。 */
@@ -239,11 +256,32 @@ private fun MarkdownText(
     softWrap: Boolean = true,
     maxInlineMathWidth: Dp? = null,
 ) {
+    val sentence = rememberMessageSentenceBinding()
+    val baseText = if (block is MarkdownCode) rememberMarkdownCodeHighlight(block, scope.style.isDark) else block.text
+    val speechText = if (scope.highlight == null || baseText.isEmpty()) baseText else {
+        val ranges = if (block is MarkdownCode) {
+            block.sourceRuns.projectSearchRange(scope.highlight, baseText.length)
+        } else {
+            val start = (scope.highlight.first - block.offset).coerceIn(0, baseText.length)
+            val end = (scope.highlight.last + 1 - block.offset).coerceIn(start, baseText.length)
+            if (start < end) listOf(start until end) else emptyList()
+        }
+        val color = MiuixTheme.colorScheme.primary.copy(alpha = 0.18f)
+        if (ranges.isEmpty()) baseText else AnnotatedString.Builder(baseText).apply {
+            ranges.forEach { addStyle(SpanStyle(background = color), it.first, it.last + 1) }
+        }.toAnnotatedString()
+    }
+    val searchHit = scope.searchHit
+    val searchRanges = if (searchHit == null) emptyList() else remember(block, searchHit.sourceRange) {
+        block.sourceRuns.projectSearchRange(searchHit.sourceRange, block.text.length)
+    }
+    val renderText = remember(speechText, searchRanges) { speechText.withChatSearchHighlight(searchRanges) }
+    val searchBinding = rememberChatSearchTextBinding(searchHit?.reveal, searchRanges.firstOrNull()?.first)
     val inlineContent = if (block.inlineMath.isEmpty()) {
         emptyMap()
     } else {
         rememberInlineMathContentMap(
-            text = block.text,
+            text = renderText,
             specs = block.inlineMath,
             textStyle = style,
             fallbackColor = scope.style.textColor,
@@ -254,11 +292,12 @@ private fun MarkdownText(
     // 空单元格没有可显现的文字，也不占用显现协调器的 key。
     if (reveal == null || block.text.isEmpty()) {
         Text(
-            text = block.text,
+            text = renderText,
             style = style,
             softWrap = softWrap,
             inlineContent = inlineContent,
-            modifier = modifier,
+            modifier = modifier.then(sentence.modifier).then(searchBinding.modifier),
+            onTextLayout = { sentence.onTextLayout(it); searchBinding.onTextLayout(it) },
         )
         return
     }
@@ -273,12 +312,16 @@ private fun MarkdownText(
     // 显现裁剪按字素边界逐帧变化，关闭像素对齐可避免裁剪边缘抖动。
     val animatedStyle = remember(style) { style.copy(textMotion = TextMotion.Animated) }
     Text(
-        text = block.text,
+        text = renderText,
         style = animatedStyle,
         softWrap = softWrap,
         inlineContent = inlineContent,
-        modifier = modifier.smoothTextReveal(revealState),
-        onTextLayout = { layout -> revealState.onTextLayout(block.text.text, layout, atomicSpans) },
+        modifier = modifier.then(sentence.modifier).then(searchBinding.modifier).smoothTextReveal(revealState),
+        onTextLayout = { layout ->
+            sentence.onTextLayout(layout)
+            searchBinding.onTextLayout(layout)
+            revealState.onTextLayout(block.text.text, layout, atomicSpans)
+        },
     )
 }
 
@@ -286,6 +329,70 @@ private fun MarkdownText(
 
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
+    if (scope.searchHit == null && scope.highlight == null) {
+        if (RenderMarkdownGalleryDocChatFence(block, block.hasRealCloser)) return
+        val form = block.form
+        if (form != null && RenderChatMarkdownForm(form, scope.style)) return
+        val plan = block.taskPlan
+        if (plan != null && RenderChatMarkdownTaskPlan(plan, scope.style)) return
+    }
+    val chart = block.chart
+    if (chart != null) {
+        val search = scope.searchHit
+        val searchMatch = search != null && block.sourceRuns.projectSearchRange(search.sourceRange, block.text.length).isNotEmpty()
+        val speechMatch = scope.highlight?.let { block.sourceRuns.projectSearchRange(it, block.text.length).isNotEmpty() } == true
+        // A chart search hit is meaningful only in its source payload. Expand it before
+        // registering the text binding so the first visible chart label cannot consume
+        // the reveal's one-shot line-location claim.
+        var showSource by remember(block.offset, block.text.text, search?.reveal?.jump?.token) {
+            mutableStateOf(searchMatch)
+        }
+        MarkdownChartBlock(
+            chart = chart,
+            style = scope.style,
+            copyButton = { CopyButton(text = block.text.text, tint = scope.style.secondaryColor) },
+            sourceControls = {
+                val binding = rememberChatSearchTextBinding(null, null)
+                val label = stringResource(when {
+                    showSource -> R.string.markdown_chart_hide_source
+                    searchMatch -> R.string.markdown_chart_source_search_match
+                    speechMatch -> R.string.markdown_chart_source_reading
+                    else -> R.string.markdown_chart_show_source
+                })
+                Text(
+                    text = label,
+                    modifier = Modifier.then(binding.modifier)
+                        .clickable(role = Role.Button) { showSource = !showSource }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 12.dp),
+                    style = scope.style.table,
+                    color = MiuixTheme.colorScheme.primary,
+                    onTextLayout = binding.onTextLayout,
+                )
+                if (showSource) MarkdownPlainCodeBlock(block, scope)
+            },
+        )
+    } else {
+        // The completed-answer host covers both history and the final stream snapshot. Do not
+        // attach UI to the reusable AST: a real closer may arrive before the stream finishes.
+        if (block.canPreviewSvg(LocalCompletedChatRichReply.current) && scope.searchHit == null && scope.highlight == null) {
+            MarkdownSvgPreview(block.text.text, scope.style.secondaryColor) { showSource, actions ->
+                MarkdownPlainCodeBlock(block, scope, headerActions = actions, showSource = showSource)
+            }
+        } else if (block.hasMermaidPreview) {
+            MarkdownMermaidPreview(block.text.text, scope.style.secondaryColor) { actions ->
+                MarkdownPlainCodeBlock(block, scope, headerActions = actions)
+            }
+        } else MarkdownPlainCodeBlock(block, scope)
+    }
+}
+
+@Composable
+private fun MarkdownPlainCodeBlock(
+    block: MarkdownCode,
+    scope: MarkdownRenderScope,
+    headerActions: (@Composable () -> Unit)? = null,
+    showSource: Boolean = true,
+) {
     val style = scope.style
     Column(
         modifier = Modifier
@@ -301,6 +408,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val languageHit = rememberMessageSentenceBinding(allowDoubleTap = false)
             Text(
                 text = block.language ?: stringResource(R.string.markdown_code_block),
                 style = MiuixTheme.textStyles.footnote2.copy(
@@ -311,9 +419,11 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 color = style.secondaryColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(languageHit.modifier),
+                onTextLayout = languageHit.onTextLayout,
             )
-            CopyButton(text = block.text.text, tint = style.secondaryColor)
+            headerActions?.invoke()
+            CopyButton(text = block.text.text, tint = style.secondaryColor, touchSize = if (headerActions == null) 32.dp else 48.dp)
         }
         Box(
             modifier = Modifier
@@ -321,20 +431,21 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .height(0.5.dp)
                 .background(style.subtleBorderColor),
         )
+        if (!showSource) return@Column
         // 代码不折行，长行横向滚动，保留缩进与对齐。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .then(if (scope.codeWrap) Modifier else Modifier.chatHorizontalScroll(rememberScrollState()))
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
-            MarkdownText(block, style.code, scope, softWrap = false)
+            MarkdownText(block, style.code, scope, softWrap = scope.codeWrap)
         }
     }
 }
 
 @Composable
-private fun CopyButton(text: String, tint: Color) {
+private fun CopyButton(text: String, tint: Color, touchSize: androidx.compose.ui.unit.Dp = 32.dp) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -344,22 +455,18 @@ private fun CopyButton(text: String, tint: Color) {
             copied = false
         }
     }
-    IconButton(
+    MarkdownHeaderAction(
+        glyph = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+        label = stringResource(R.string.copy_code),
+        iconDescription = stringResource(if (copied) R.string.copy_copied else R.string.copy_code),
+        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+        touchSize = touchSize,
         onClick = {
             @Suppress("DEPRECATION")
             clipboard.setText(AnnotatedString(text))
             copied = true
         },
-        minWidth = 32.dp,
-        minHeight = 32.dp,
-    ) {
-        Icon(
-            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-            contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.copy_code),
-            modifier = Modifier.size(14.dp),
-            tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-        )
-    }
+    )
 }
 
 // ── 引用与提示 ──────────────────────────────────────────────────────────
@@ -432,8 +539,11 @@ private fun MarkdownAlertBlock(block: MarkdownAlert, scope: MarkdownRenderScope)
                 tint = accent,
             )
             Spacer(Modifier.width(6.dp))
+            val labelHit = rememberMessageSentenceBinding(allowDoubleTap = false)
             Text(
                 text = stringResource(block.kind.label),
+                modifier = labelHit.modifier,
+                onTextLayout = labelHit.onTextLayout,
                 style = MiuixTheme.textStyles.body2.copy(
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -581,7 +691,10 @@ private fun RowScope.ListMarker(
             Box(
                 modifier = markerModifier
                     .padding(top = topInset)
-                    .height(lineHeight),
+                    .height(lineHeight)
+                    .then(scope.onTaskToggle?.let { toggle ->
+                        Modifier.clickable { toggle(item.offset) }
+                    } ?: Modifier),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Icon(
@@ -592,13 +705,17 @@ private fun RowScope.ListMarker(
                 )
             }
         }
-        ordered -> Text(
-            text = "${item.number}.",
-            style = style.body.copy(fontWeight = FontWeight.Medium),
-            color = style.markerColor,
-            textAlign = TextAlign.Start,
-            modifier = markerModifier.alignByBaseline(),
-        )
+        ordered -> {
+            val markerHit = rememberMessageSentenceBinding(allowDoubleTap = false)
+            Text(
+                text = "${item.number}.",
+                onTextLayout = markerHit.onTextLayout,
+                style = style.body.copy(fontWeight = FontWeight.Medium),
+                color = style.markerColor,
+                textAlign = TextAlign.Start,
+                modifier = markerModifier.alignByBaseline().then(markerHit.modifier),
+            )
+        }
         else -> {
             val lineHeight = with(LocalDensity.current) { firstLineHeightSp.toDp() }
             val bulletColor = style.markerColor
@@ -673,7 +790,7 @@ private fun MarkdownTableBlock(block: MarkdownTable, scope: MarkdownRenderScope)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .chatHorizontalScroll(rememberScrollState()),
         ) {
             Layout(
                 modifier = Modifier

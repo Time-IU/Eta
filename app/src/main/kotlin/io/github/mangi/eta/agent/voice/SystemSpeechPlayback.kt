@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import io.github.mangi.eta.agent.voice.tts.SpeechText
 import io.github.mangi.eta.data.model.SystemTtsConfig
 import java.io.Closeable
 import java.util.Locale
@@ -30,7 +31,7 @@ internal class SystemSpeechPlayback(private val context: Context) : Closeable {
     private var currentId: String? = null
     private var pending: CompletableDeferred<Unit>? = null
 
-    suspend fun play(text: String, config: SystemTtsConfig, speechLanguage: String, onStart: () -> Unit) =
+    suspend fun play(text: String, config: SystemTtsConfig, speechLanguage: String, onStart: () -> Unit, playbackAllowed: () -> Boolean = { true }) =
         withContext(Dispatchers.Main.immediate) {
             check(!closed)
             if (config.rate !in 0.5f..2f || config.pitch !in 0.5f..2f) {
@@ -92,6 +93,7 @@ internal class SystemSpeechPlayback(private val context: Context) : Closeable {
                 // Short sequential chunks avoid Android's per-utterance limit, including surrogate pairs.
                 for (chunk in SpeechText.chunks(text, minOf(500, TextToSpeech.getMaxSpeechInputLength()))) {
                     check(!closed)
+                    if (!playbackAllowed()) return@withContext
                     val done = CompletableDeferred<Unit>()
                     pending = done
                     val id = UUID.randomUUID().toString()

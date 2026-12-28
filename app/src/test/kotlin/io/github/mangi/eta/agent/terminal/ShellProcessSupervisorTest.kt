@@ -7,8 +7,28 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentPaths
 
 class ShellProcessSupervisorTest {
+    @Test fun chrootMountFailuresAreStagedAndBootstrapIsBashGuarded() {
+        val script = ShellProcessSupervisor().buildLinuxPayload(
+            "/data/user/0/io.github.mangi.eta/files/terminal/alpine/rootfs", null, interactivePty = true,
+        )
+        assertTrue(script.contains("ETA_LINUX_MOUNT_FAILED:%s"))
+        val rootBind = script.indexOf("mount -o bind \"\$eta_rootfs\" \"\$eta_rootfs\" || eta_fail_mount rootfs_mount")
+        val privateNamespace = script.indexOf("unshare -m --propagation private")
+        val procMount = script.indexOf("mount -t proc")
+        assertTrue(privateNamespace >= 0 && rootBind > privateNamespace && procMount > rootBind)
+        assertTrue(script.contains("eta_fail_mount proc_mount"))
+        assertTrue(script.contains("exit 125"))
+        assertTrue(script.contains("unshare -m --propagation private"))
+        assertTrue(script.contains("eta_shell=/bin/bash"))
+        val bootstrap = buildBootstrapCommand("/workspace")
+        assertTrue(bootstrap.contains("BASH_VERSION"))
+        assertTrue(bootstrap.indexOf("BASH_VERSION") < bootstrap.indexOf(".bashrc"))
+        assertTrue(bootstrap.endsWith("&& clear\n"))
+    }
+
     @Test
     fun missingSetsidFailsClosedWhenTreeFallbackIsDisabled() {
         val supervisor = ShellProcessSupervisor(

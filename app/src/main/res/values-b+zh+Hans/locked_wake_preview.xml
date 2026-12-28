@@ -1,0 +1,4 @@
+<resources>
+    <string name="locked_wake_your_question">你的问题</string>
+    <string name="locked_wake_countdown">%1$d 秒后发送</string>
+</resources>

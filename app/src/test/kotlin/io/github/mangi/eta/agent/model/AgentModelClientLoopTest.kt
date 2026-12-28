@@ -1,6 +1,6 @@
 package io.github.mangi.eta.agent.model
 
-import io.github.mangi.eta.agent.runtime.AgentEvent
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
@@ -16,8 +16,176 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
+import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
+import io.github.mangi.eta.agent.model.provider.AgentModelFailure
+import io.github.mangi.eta.agent.model.provider.AgentModelRetry
+import io.github.mangi.eta.agent.model.provider.AgentProviderClient
+import io.github.mangi.eta.agent.model.provider.AnthropicEphemeralState
+import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
+import io.github.mangi.eta.agent.model.provider.EndpointKind
+import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
+import io.github.mangi.eta.agent.model.provider.ProviderEvent
+import io.github.mangi.eta.agent.model.provider.ProviderRequest
+import io.github.mangi.eta.agent.model.provider.ProviderResponse
+import io.github.mangi.eta.agent.model.provider.openai.OpenAiRequestMessages
+import io.github.mangi.eta.agent.model.provider.openai.ResponsesRequestBuilder
 
 class AgentModelClientLoopTest {
+    @Test
+    fun explicitConversationToolModesApplyToTheActualProviderRequest() {
+        val schema = io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog.schema()
+        val config = modelConfig().copy(
+            hostedWebSearchEnabled = true,
+            extraBodyJson = """{"tools":[{"name":"override"}],"temperature":0.5}""",
+        )
+        for (profile in listOf(LocalToolProfile.CHAT, LocalToolProfile.CODE, LocalToolProfile.FULL)) {
+            val provider = ScriptedProvider(listOf({ request, _ ->
+                assertEquals(profile, request.localToolProfile)
+                if (profile == LocalToolProfile.CHAT) {
+                    assertEquals(0, request.tools.length())
+                    assertFalse(request.effectiveConfig.hostedWebSearchEnabled)
+                    assertFalse(JSONObject(request.effectiveConfig.extraBodyJson).has("tools"))
+                } else {
+                    assertTrue(AgentHistoryGuidance.hasSchema(request.tools))
+                    assertEquals(profile == LocalToolProfile.FULL, JSONObject(request.effectiveConfig.extraBodyJson).has("tools"))
+                }
+                // The FULL profile retains disabled capabilities, rather than opting into them.
+                assertFalse(request.effectiveConfig.terminalTools)
+                assertFalse(request.tools.toString().contains("\"name\":\"terminal\""))
+                assistant(content = "ok", finishReason = "stop")
+            }))
+            AgentModelClient.complete(
+                config = config.copy(terminalTools = false), prompt = "hello",
+                toolExecutor = AgentModelClient.ToolExecutor { error("no tool expected") },
+                additionalTools = JSONArray().put(schema), provider = provider,
+                toolFilter = { it }, conversationToolProfile = profile,
+            )
+        }
+    }
+
+    @Test
+    fun trimmedHistoryCanBeSearchedThroughTheAdvertisedSchema() {
+        val keyword = "archived_keyword"
+        val history = listOf(AgentModelClient.ConversationMessage("user", keyword + " old".repeat(100_000)))
+        val retriever = io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool { history }
+        val schema = io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog.schema()
+        val provider = ScriptedProvider(listOf(
+            { request, _ ->
+                assertFalse(request.messages.toString().contains(keyword))
+                assertTrue(request.messages.toString().contains("conversation_history 的 query"))
+                assertTrue(AgentHistoryGuidance.hasSchema(request.tools))
+                assistant(finishReason = "tool_calls", toolCalls = listOf(
+                    toolCall("retrieve", "conversation_history", """{"query":"$keyword"}"""),
+                ))
+            },
+            { request, _ ->
+                assertTrue(request.messages.toString().contains(keyword))
+                assistant(content = "found", finishReason = "stop")
+            },
+        ))
+        AgentModelClient.complete(modelConfig(), "find it", AgentModelClient.ToolExecutor(retriever::execute),
+            history = history, additionalTools = JSONArray().put(schema), provider = provider)
+    }
+
+    @Test
+    fun removedHistorySchemaSuppressesPromptEvenWhenHistoryIsTrimmed() {
+        val schema = io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog.schema()
+        val provider = ScriptedProvider(listOf({ request, _ ->
+            assertFalse(request.messages.toString().contains("conversation_history"))
+            assertFalse(AgentHistoryGuidance.hasSchema(request.tools))
+            assertFalse(request.messages.toString().contains("HIDDEN_MARKER"))
+            assistant(content = "ok", finishReason = "stop")
+        }))
+        AgentModelClient.complete(modelConfig(), "current", AgentModelClient.ToolExecutor { error("no tool expected") },
+            history = listOf(AgentModelClient.ConversationMessage("user", "HIDDEN_MARKER" + " old".repeat(100_000))),
+            additionalTools = JSONArray().put(schema), toolFilter = { JSONArray() }, provider = provider)
+    }
+
+    @Test
+    fun localWebToolsAttachDeduplicatedSourcesToFinalAnswer() {
+        val events = mutableListOf<AgentEvent>()
+        var step = 0
+        val provider = object : AgentProviderClient {
+            override val id: String = "scripted-web"
+            override val capabilities: ProviderCapabilities = ProviderCapabilities(
+                endpoint = EndpointKind.CHAT_COMPLETIONS,
+                streamingText = true,
+                streamingToolCalls = true,
+                imageInput = true,
+                toolResultImages = false,
+                strictTools = false,
+                parallelToolCalls = false,
+            )
+
+            override fun complete(
+                request: ProviderRequest,
+                runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse {
+                step += 1
+                return when (step) {
+                    1 -> ProviderResponse(
+                        assistant(
+                            finishReason = "tool_calls",
+                            toolCalls = listOf(toolCall("search-1", "web_search", """{"query":"test"}""")),
+                        ),
+                    )
+                    2 -> ProviderResponse(
+                        assistant(
+                            finishReason = "tool_calls",
+                            toolCalls = listOf(toolCall("fetch-1", "fetch_url", """{"url":"https://example.com/b"}""")),
+                        ),
+                    )
+                    else -> {
+                        onEvent(ProviderEvent.BlockStart(AssistantBlockKind.TEXT, 0))
+                        onEvent(ProviderEvent.BlockDelta(AssistantBlockKind.TEXT, 0, "整理完毕"))
+                        onEvent(ProviderEvent.BlockEnd(AssistantBlockKind.TEXT, 0, content = "整理完毕"))
+                        ProviderResponse(assistant(content = "整理完毕", finishReason = "stop"))
+                    }
+                }
+            }
+        }
+        AgentModelClient.complete(
+            modelConfig().copy(browserTools = true),
+            "帮我查一下",
+            AgentModelClient.ToolExecutor { call ->
+                when (call.name) {
+                    "web_search" -> AgentModelClient.ToolResult(
+                        JSONObject()
+                            .put("ok", true)
+                            .put(
+                                "results",
+                                JSONArray()
+                                    .put(JSONObject().put("title", "搜索结果 A").put("url", "https://example.com/a"))
+                                    .put(JSONObject().put("title", "搜索结果 B").put("url", "https://example.com/b")),
+                            )
+                            .toString(),
+                    )
+                    "fetch_url" -> AgentModelClient.ToolResult(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("final_url", "https://example.com/b")
+                            .put("title", "正文 B")
+                            .toString(),
+                    )
+                    else -> error("unexpected tool ${call.name}")
+                }
+            },
+            onEvent = events::add,
+            provider = provider,
+        )
+        val attachedSources = events
+            .filterIsInstance<AgentEvent.AssistantBlockEnd>()
+            .filter { it.kind == AgentEvent.AssistantBlockKind.TEXT }
+            .flatMap { it.sources }
+        assertEquals(listOf("https://example.com/b", "https://example.com/a"), attachedSources.map { it.url })
+        assertEquals(listOf("正文 B", "搜索结果 A"), attachedSources.map { it.title })
+    }
+
     @Test
     fun rootProbeStatesKeepThePrefixStableUntilGrantActuallyChanges() {
         var root = RootAccessState(isChecking = true)
@@ -123,6 +291,31 @@ class AgentModelClientLoopTest {
         )
         assertEquals(listOf("ctx"), executed)
         assertTrue(results.single().contains("NOTIFICATION_ACCESS_REQUIRED"))
+    }
+
+    @Test
+    fun backgroundReviewWhitelistRestrictsSchemasAndRejectsInventedToolsAtDispatch() {
+        val publishedTools = mutableListOf<List<String>>()
+        fun record(request: ProviderRequest) {
+            publishedTools += (0 until request.tools.length()).map { request.tools.getJSONObject(it).getJSONObject("function").getString("name") }
+        }
+        val provider = ScriptedProvider(listOf(
+            { request, _ -> record(request); assistant(finishReason = "tool_calls", toolCalls = listOf(
+                toolCall("deny", "terminal", "{}"),
+                toolCall("allow", "skills_list", "{}"),
+            )) },
+            { request, _ -> record(request); assistant(content = "复盘完成", finishReason = "stop") },
+        ))
+        val executed = mutableListOf<String>()
+        AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true), prompt = "复盘", provider = provider,
+            restrictedToolNames = setOf("skills_list"),
+            toolExecutor = AgentModelClient.ToolExecutor { call -> executed += call.name; AgentModelClient.ToolResult("{\"ok\":true}") },
+        )
+        assertEquals(listOf("skills_list"), executed)
+        assertEquals(listOf(listOf("skills_list"), listOf("skills_list")), publishedTools)
+        val result = provider.requests.last().toString()
+        assertTrue(result.contains("TOOL_NOT_AVAILABLE"))
     }
 
     @Test
@@ -615,10 +808,10 @@ class AgentModelClientLoopTest {
     }
 
     @Test
-    fun toolArgumentsReachExecutorWithoutSchemaPreflight() {
+    fun toolArgumentsReachExecutorAfterSchemaPreflight() {
         val calls = listOf(
-            toolCall("write", "write_file", """{"path":"note.md","content":"内容","identity":"USER","extra":true}"""),
-            toolCall("read", "read_file", """{"path":"note.md","start_line":1,"offset_bytes":0,"max_bytes":1000000}"""),
+            toolCall("write", "write_file", """{"path":"note.md","content":"内容"}"""),
+            toolCall("read", "read_file", """{"path":"note.md","start_line":1,"offset_bytes":0,"max_bytes":16000}"""),
             toolCall("missing", "tap", "{}"),
         )
         val provider = ScriptedProvider(
@@ -638,13 +831,36 @@ class AgentModelClientLoopTest {
             },
             provider = provider,
         )
-        assertEquals(calls.map { call ->
+        // 参数合法的两条原样到达执行器；缺必填参数的 tap 在预检阶段被拦下，不会执行。
+        assertEquals(calls.take(2).map { call ->
             val function = call.getJSONObject("function")
             AgentModelClient.ToolCall(call.getString("id"), function.getString("name"), function.getString("arguments"))
         }, executed)
         val messages = provider.requests[1].toString()
-        assertTrue(messages.contains("缺少坐标"))
-        assertFalse(messages.contains("INVALID_TOOL_ARGUMENTS"))
+        assertTrue(messages.contains("INVALID_TOOL_ARGUMENTS"))
+        assertFalse(messages.contains("TOOL_NOT_AVAILABLE"))
+    }
+
+    @Test
+    fun malformedLegacyToolArgumentsAreRejectedWithoutReachingExecutor() {
+        val calls = listOf(
+            toolCall("write", "write_file", """{"path":"note.md","content":"内容","identity":"USER","extra":true}"""),
+            toolCall("read", "read_file", """{"path":"note.md","start_line":1,"offset_bytes":0,"max_bytes":1000000}"""),
+            toolCall("missing", "tap", "{}"),
+        )
+        val provider = ScriptedProvider(
+            assistant(finishReason = "tool_calls", toolCalls = calls),
+            assistant(content = "完成", finishReason = "stop"),
+        )
+        val executed = mutableListOf<String>()
+        AgentModelClient.complete(config = modelConfig().copy(terminalTools = true), prompt = "验证参数",
+            provider = provider, toolExecutor = AgentModelClient.ToolExecutor {
+                executed += it.id
+                AgentModelClient.ToolResult("""{"ok":true}""")
+            })
+        assertTrue(executed.isEmpty())
+        assertTrue(provider.requests[1].toString().contains("INVALID_TOOL_ARGUMENTS"))
+        assertFalse(provider.requests[1].toString().contains("TOOL_NOT_AVAILABLE"))
     }
 
     @Test
@@ -1003,5 +1219,71 @@ class AgentModelClientLoopTest {
         assertTrue(steered.optBoolean("_eta_steering"))
         val projected = OpenAiRequestMessages.forChatCompletions(provider.requests[1])
         assertFalse(projected.toString().contains("_eta_steering"))
+    }
+
+    @Test
+    fun steeringDuringScreenshotObservationStaysBeforeTransientImageForPrefixCache() {
+        val controller = AgentRunController()
+        val screenshot = AgentModelClient.ModelImage(
+            reference = "data:image/png;base64,iVBORw0KGgo=",
+            mimeType = "image/png",
+            bytes = 8,
+            width = 1,
+            height = 1,
+            source = "screen",
+            preserveOriginal = true,
+        )
+        val provider = ScriptedProvider(
+            responses = listOf(
+                { _, _ ->
+                    assistant(
+                        finishReason = "tool_calls",
+                        toolCalls = listOf(toolCall("obs_1", "observe_screen", """{"include_screenshot":true}""")),
+                    )
+                },
+                { _, _ ->
+                    assistant(
+                        finishReason = "tool_calls",
+                        toolCalls = listOf(toolCall("tap_1", "tap", """{"x":100,"y":200,"coordinate_space":"normalized"}""")),
+                    )
+                },
+                { _, _ -> assistant(content = "操作完成", finishReason = "stop") },
+            ),
+        )
+
+        AgentModelClient.complete(
+            config = modelConfig(),
+            prompt = "帮我看屏幕",
+            toolExecutor = AgentModelClient.ToolExecutor { call ->
+                if (call.name == "observe_screen") {
+                    controller.steer("顺便点一下确认按钮")
+                    AgentModelClient.ToolResult(
+                        content = """{"ok":true,"observation_id":"o1"}""",
+                        images = listOf(screenshot),
+                    )
+                } else {
+                    AgentModelClient.ToolResult(content = """{"ok":true}""")
+                }
+            },
+            provider = provider,
+            runController = controller,
+        )
+
+        val round2 = provider.requests[1]
+        val round3 = provider.requests[2]
+        // Round 2 尾部顺序必须为 [tool, _eta_steering, _eta_observation]，瞬态截图留在最末位。
+        assertEquals("tool", round2.getJSONObjectFromEnd(3).getString("role"))
+        assertTrue(round2.getJSONObjectFromEnd(2).optBoolean("_eta_steering"))
+        assertTrue(round2.getJSONObjectFromEnd(1).optBoolean("_eta_observation"))
+        // Round 3 摘除瞬态截图后，到 _eta_steering 为止的整个前缀与 Round 2 逐条完全一致。
+        val stablePrefixLength = round2.length() - 1
+        assertTrue(round3.length() > stablePrefixLength)
+        for (index in 0 until stablePrefixLength) {
+            assertEquals(
+                "第 $index 条消息前缀应保持逐字节稳定以命中缓存",
+                round2.getJSONObject(index).toString(),
+                round3.getJSONObject(index).toString(),
+            )
+        }
     }
 }

@@ -1,0 +1,5 @@
+Pronunciations: https://github.com/mozillazg/pinyin-data/tree/v0.15.0 (MIT; see custom-pinyin-LICENSE.txt).
+Derived from pinyin.txt: keep BMP unified Han characters with exactly one distinct reading whose tokens are supported.
+The first TSV block maps attested pinyin readings to model tokens using pypinyin 0.55.0 to_initials/to_finals_tone (strict=False), as in sherpa-onnx text2token (ppinyin). The second maps those Han characters to readings.
+Tokens are filtered against the bundled tokens.txt. No character substitutions or pronunciation guesses at runtime.
+Explicit wake phrase readings supplement the single-reading set for 你好, 埃塔 and the digits 零 through 九. Eta uses 埃塔.

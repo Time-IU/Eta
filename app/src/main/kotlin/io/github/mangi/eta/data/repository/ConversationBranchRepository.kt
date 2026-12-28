@@ -2,10 +2,9 @@ package io.github.mangi.eta.data.repository
 
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.AgentConversationCodec
-import io.github.mangi.eta.agent.model.AgentModelClient.ConversationMessage
+import io.github.mangi.eta.agent.model.provider.AgentModelClient.ConversationMessage
 import io.github.mangi.eta.agent.roleplay.RoleplayHistoryProjection
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
-import io.github.mangi.eta.data.db.ChunkedTextDao
 import io.github.mangi.eta.data.db.ConversationDao
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -34,19 +33,15 @@ internal object ConversationBranchRepository {
         val roleplay = source.revisionsJson.takeIf { it.isNotBlank() }
             ?.let { json.decodeFromString<RoleplayMessageState>(it) } ?: RoleplayMessageState()
         val checkpoint = dao.contextCheckpointRow(sourceId) ?: throw ConversationBranchUnavailable()
-        val rawJournal = decodeCheckpoint(dao, sourceId, "journal", checkpoint.journalJson)
-            .takeIf { it.isNotEmpty() } ?: throw ConversationBranchUnavailable()
+        val rawHistory = decodeCheckpoint(dao, sourceId, "history", checkpoint.historyJson)
+        val rawJournal = if (checkpoint.journalUsesHistory()) rawHistory
+            else decodeCheckpoint(dao, sourceId, "journal", checkpoint.journalJson)
         val journal = ConversationBranchBoundary.resolve(outline, rawJournal, roleplay, targetMessageId)
-        val rawHistory = checkpoint.historyJson.takeIf { it.isNotBlank() }?.let { stored ->
-            if (stored == checkpoint.journalJson && !stored.startsWith(ChunkedTextDao.REFERENCE_PREFIX)) {
-                rawJournal
-            } else {
-                decodeCheckpoint(dao, sourceId, "history", stored)
-            }
-        }.orEmpty()
         // 分支点落在摘要之后时保留源对话已压缩的活跃上下文，避免把全量 journal 误恢复给新分支。
-        val historyPrefix = rawHistory.takeIf { it.isNotEmpty() }?.let {
-            ConversationBranchBoundary.resolveOrNull(outline, it, roleplay, targetMessageId)
+        val historyPrefix = when {
+            rawHistory === rawJournal -> journal
+            rawHistory.isEmpty() -> null
+            else -> ConversationBranchBoundary.resolveOrNull(outline, rawHistory, roleplay, targetMessageId)
         }
         val retainedIds = outline.asSequence().filter { it.sortIndex <= target.sortIndex }.map { it.id }.toSet()
         val transcriptIds = journal.mapTo(mutableSetOf()) { it.messageId }
@@ -82,6 +77,10 @@ internal object ConversationBranchRepository {
             roleplayJson = source.roleplayJson,
             revisionsJson = if (source.roleplayJson.isBlank()) "" else json.encodeToString(remappedRoleplay),
             createdAt = now, updatedAt = now,
+            categoryId = source.categoryId,
+            parentConversationId = sourceId,
+            parentMessageId = targetMessageId,
+            branchRootId = BranchForest(dao.conversationIdentities().associateBy { it.id }).root(sourceId),
         )))
         dao.updateContextCheckpoint(
             branchId,

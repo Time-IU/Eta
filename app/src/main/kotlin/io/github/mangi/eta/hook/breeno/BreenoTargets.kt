@@ -1,7 +1,7 @@
 package io.github.mangi.eta.hook.breeno
 
-import io.github.mangi.eta.core.DexKitTargets
-import io.github.mangi.eta.core.HookSupport
+import io.github.mangi.eta.hook.support.DexKitTargets
+import io.github.mangi.eta.hook.support.HookSupport
 import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier

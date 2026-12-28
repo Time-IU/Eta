@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.libxposed.service.XposedService
 import io.github.mangi.eta.agent.context.PersonalSearchTools
-import io.github.mangi.eta.agent.model.AgentFileToolCatalog
-import io.github.mangi.eta.agent.model.AgentPhoneToolCatalog
-import io.github.mangi.eta.agent.model.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 
@@ -40,6 +40,11 @@ internal object Prefs {
         const val DOUBLE_FINGER_CIRCLE_TO_SEARCH = "double_finger_circle_to_search"
         const val AGENT_CUSTOM_MODEL = "agent_custom_model"
         const val AGENT_REQUIRE_PREFIX = "agent_require_prefix"
+        /** 借用小布自身模型：只读旁路小布下行的 StreamTextCard，不改小布行为。 */
+        const val AGENT_BORROW_BREENO = "agent_borrow_breeno"
+        // 旧版小 V Hook 仍会读取这些 key；与厂商助手公共开关同步，不再单独展示。
+        const val VIVO_CUSTOM_MODEL = "vivo_custom_model"
+        const val VIVO_REQUIRE_PREFIX = "vivo_require_prefix"
         const val AGENT_TERMINAL_TOOLS = "agent_terminal_tools"
         const val AGENT_BROWSER_TOOLS = "agent_browser_tools"
         const val AGENT_DEVICE_DIRECT_TOOLS = "agent_device_direct_tools"
@@ -62,6 +67,9 @@ internal object Prefs {
             DOUBLE_FINGER_CIRCLE_TO_SEARCH to false,
             AGENT_CUSTOM_MODEL to true,
             AGENT_REQUIRE_PREFIX to false,
+            AGENT_BORROW_BREENO to false,
+            VIVO_CUSTOM_MODEL to true,
+            VIVO_REQUIRE_PREFIX to true,
             AGENT_TERMINAL_TOOLS to true,
             AGENT_BROWSER_TOOLS to true,
             AGENT_DEVICE_DIRECT_TOOLS to true,
@@ -159,14 +167,77 @@ internal object Prefs {
         return PowerAssistantTarget.resolve(persistedValue, legacyTakeover)
     }
 
+    @Volatile
+    private var cachedRemoteService: XposedService? = null
+
+    @Volatile
+    private var cachedRemotePrefs: SharedPreferences? = null
+
+    /**
+     * 仅从进程内缓存读取已绑定服务的 RemotePreferences，避免 UI 首帧在主线程触发同步 Binder。
+     */
+    fun cachedRemotePreferencesForUi(service: XposedService?): SharedPreferences? {
+        if (service == null) return null
+        return cachedRemotePrefs?.takeIf { cachedRemoteService === service }
+    }
+
     /**
      * UI 进程获取可写的 RemotePreferences。
      *
      * [XposedService.getRemotePreferences] 的 commit 会同步等待 binder 提交到 LSPosed
      * 数据库，失败返回 false；service 未就绪时返回 null，让 UI 保持不可写。
      */
-    fun remotePreferencesForUi(service: XposedService?): SharedPreferences? =
-        runCatching { service?.getRemotePreferences(GROUP) }.getOrNull()
+    fun remotePreferencesForUi(service: XposedService?): SharedPreferences? {
+        if (service == null) {
+            cachedRemoteService = null
+            cachedRemotePrefs = null
+            return null
+        }
+        cachedRemotePrefs?.takeIf { cachedRemoteService === service }?.let { return it }
+        return runCatching { service.getRemotePreferences(GROUP) }
+            .getOrNull()
+            ?.also { resolved ->
+                cachedRemoteService = service
+                cachedRemotePrefs = resolved
+            }
+    }
+
+    /** 合并旧版小 V 设置，并让仍在运行的旧 Hook 同步读取公共开关。 */
+    fun reconcileVendorAssistantPreferences(service: XposedService?) {
+        val preferences = remotePreferencesForUi(service) ?: return
+        runCatching {
+            val editor = preferences.edit()
+            var changed = false
+            vendorAssistantAliases.forEach { (key, legacyKey) ->
+                val default = Keys.BOOLEAN_DEFAULTS.getValue(key)
+                val value = if (!preferences.contains(key) && preferences.contains(legacyKey)) {
+                    preferences.getBoolean(legacyKey, default)
+                } else {
+                    preferences.getBoolean(key, default)
+                }
+                listOf(key, legacyKey).forEach { target ->
+                    if (!preferences.contains(target) || preferences.getBoolean(target, default) != value) {
+                        editor.putBoolean(target, value)
+                        changed = true
+                    }
+                }
+            }
+            if (changed) editor.commit()
+        }
+    }
+
+    /** 公共开关与旧版小 V 别名一次提交，兼容尚未重启的助手进程。 */
+    fun putBooleanForUi(preferences: SharedPreferences, key: String, value: Boolean): Boolean =
+        runCatching {
+            val editor = preferences.edit().putBoolean(key, value)
+            vendorAssistantAliases[key]?.let { editor.putBoolean(it, value) }
+            editor.commit()
+        }.getOrDefault(false)
+
+    private val vendorAssistantAliases = mapOf(
+        Keys.AGENT_CUSTOM_MODEL to Keys.VIVO_CUSTOM_MODEL,
+        Keys.AGENT_REQUIRE_PREFIX to Keys.VIVO_REQUIRE_PREFIX,
+    )
 
     /** Eta 设置页与 Runtime 使用的本地 Agent 配置，不依赖 LSPosed。 */
     fun localAgentPreferences(): SharedPreferences? = localAgent

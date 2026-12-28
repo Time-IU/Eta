@@ -15,12 +15,30 @@ internal object OpenAiEndpointMode {
     const val RESPONSES = "responses"
 }
 
+internal object GeminiEndpointMode {
+    const val AI_STUDIO = "ai_studio"
+    const val VERTEX_AI = "vertex_ai"
+
+    fun normalize(value: String?): String = when (value?.trim()?.lowercase()) {
+        VERTEX_AI -> VERTEX_AI
+        else -> AI_STUDIO
+    }
+}
+
 internal object ProviderAuthModes {
     const val API_KEY = "api_key"
     const val OPENAI_CHATGPT = "openai_chatgpt"
     const val XAI_GROK = "xai_grok"
 
+    /**
+     * 借用厂商助手（当前实现为小布）自身的模型：不走 HTTP，
+     * 经 Eta 模块 hook 把提问投进助手，再把回答旁路回来。
+     */
+    const val BREENO_TAP = "breeno_tap"
+
     fun isOAuth(mode: String): Boolean = mode == OPENAI_CHATGPT || mode == XAI_GROK
+
+    fun isBorrowedVendor(mode: String): Boolean = mode == BREENO_TAP
 }
 
 internal object ProviderSourceTypes {
@@ -37,6 +55,10 @@ internal object ProviderSourceTypes {
     const val STEPFUN = "stepfun"
     const val SILICONFLOW = "siliconflow"
     const val OPENROUTER = "openrouter"
+    const val ZHIPU = "zhipu"
+    const val VOLCENGINE = "volcengine"
+    const val QIANFAN = "qianfan"
+    const val HUNYUAN = "hunyuan"
 }
 
 @Serializable
@@ -121,11 +143,19 @@ data class GeminiProviderSetting(
     override val customBody: List<CustomBody> = emptyList(),
     override val createdAt: Long = System.currentTimeMillis(),
     override val hostedWebSearchEnabled: Boolean = false,
+    val endpointMode: String = GeminiEndpointMode.AI_STUDIO,
+    val vertexProject: String = "",
+    val vertexLocation: String = DEFAULT_VERTEX_LOCATION,
 ) : ProviderSetting {
     override val authMode: String get() = ProviderAuthModes.API_KEY
 
+    val isVertexAi: Boolean
+        get() = GeminiEndpointMode.normalize(endpointMode) == GeminiEndpointMode.VERTEX_AI
+
     companion object {
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+        const val DEFAULT_VERTEX_BASE_URL = "https://aiplatform.googleapis.com/v1beta1"
+        const val DEFAULT_VERTEX_LOCATION = "global"
     }
 }
 
@@ -161,7 +191,7 @@ internal val ProviderSetting.runtimeProviderType: String
 internal val ProviderSetting.typeLabel: String
     get() = when (this) {
         is AnthropicProviderSetting -> "Anthropic Messages"
-        is GeminiProviderSetting -> "Gemini Interactions"
+        is GeminiProviderSetting -> if (isVertexAi) "Vertex AI" else "Gemini Interactions"
         is OpenAiCompatibleProviderSetting -> "OpenAI-compatible"
         is CustomProviderSetting -> "Custom OpenAI-compatible"
     }
@@ -213,6 +243,18 @@ internal fun List<ProviderSetting>.enabledModel(modelId: String?): ProviderModel
     for (provider in this) {
         if (!provider.isEnabled) continue
         provider.models.firstOrNull { it.id == modelId && it.isEnabled }?.let { return ProviderModel(provider, it) }
+    }
+    return null
+}
+
+/** 按【对外 modelId】查找（如 cn:hy3）：授权与配置里一律用对外 id，避免内部 UUID 失效。 */
+internal fun List<ProviderSetting>.enabledModelByApiId(apiId: String?): ProviderModel? {
+    apiId ?: return null
+    for (provider in this) {
+        if (!provider.isEnabled) continue
+        provider.models.firstOrNull { it.isEnabled && it.modelId == apiId }?.let {
+            return ProviderModel(provider, it)
+        }
     }
     return null
 }

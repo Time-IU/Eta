@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.components
 
+import io.github.mangi.eta.ui.components.chat.AgentTimelineEntry
+import io.github.mangi.eta.ui.components.chat.chatSearchTimelineIndex
+import io.github.mangi.eta.ui.components.chat.toTimelineEntries
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -30,6 +33,24 @@ class ChatSearchStateTest {
         assertNull(state.snapshot)
         state.openSearch()
         assertTrue(state.hits.isEmpty())
+    }
+
+    @Test fun locateRetainsQueryAndExactDuplicateAcrossReopen() {
+        val state = ChatSearchState()
+        state.openSearch()
+        state.changeQuery("one")
+        state.update(result("one ONE"))
+        state.selectHit(1)
+        val selected = checkNotNull(state.hit).toJumpMatch(state.query)
+        state.suspendForJump()
+        assertFalse(state.open)
+        assertEquals("one", state.query)
+        assertNull(state.hit)
+        assertEquals(4..6, selected.rangeIn("one ONE appended"))
+        assertNull(selected.rangeIn("one two")) // no fallback to the earlier match
+        state.openSearch()
+        assertEquals(4, state.hit?.start)
+        assertEquals(1, state.index)
     }
 
     @Test fun changingQueryNeverExposesOldResultsWhileWorkerRuns() {

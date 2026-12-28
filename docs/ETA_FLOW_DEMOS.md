@@ -2,15 +2,13 @@
 
 [简体中文 README](../README.md) · [English README](../README_EN.md)
 
-以下以 Eta v4.0.0 为对照，演示 Eta Flow 截至 rc.47 的代表性新增与优化。流程和示例数据用于说明交互，不是测试结果；历史截图另有标注。
-
+以下以 Eta v4.0.0 为对照，演示 Eta Flow 截至 rc.47 的代表性新增与优化。流程和示例数据用于说明交互，不是测试结果；历史截图另有标注。  
 These examples illustrate selected changes through rc.47 relative to Eta v4.0.0. Workflows and sample data are illustrative; older screenshots are labeled separately.
 
 <a name="rich-replies"></a>
 ## 富回复 / Rich replies
 
-GitHub 把 `eta-chart`、`svg` 和 `eta-choice` 当作代码展示；在 Eta Flow 中，把完整围栏放在一条已完成的助手回复里，才会显示原生预览或控件。全局浮窗也可内联预览已完成回复中的 SVG 与 Mermaid。
-
+GitHub 把 `eta-chart`、`svg` 和 `eta-choice` 当作代码展示；在 Eta Flow 中，把完整围栏放在一条已完成的助手回复里，才会显示原生预览或控件。全局浮窗也可内联预览已完成回复中的 SVG 与 Mermaid。  
 GitHub displays Eta-specific fences as code. In Eta Flow, include the complete fence in a finished assistant reply to see the native preview or control. Completed overlay replies also support inline SVG and Mermaid previews.
 
 **原生图表 / Native chart**
@@ -42,8 +40,7 @@ flowchart LR
 {"version":1,"title":"如何继续？ / What next?","options":["先看摘要 / Show a summary","展开步骤 / Show the steps"]}
 ```
 
-点选只填入输入框草稿，不会发送消息或执行操作。表单同样需要用户自行发送；计划卡不代表任务已执行。
-
+点选只填入输入框草稿，不会发送消息或执行操作。表单同样需要用户自行发送；计划卡不代表任务已执行。  
 Selecting an option only fills the draft. Forms also require an explicit send, and a plan card is not an execution receipt.
 
 <a name="voice"></a>
@@ -67,8 +64,7 @@ Selecting an option only fills the draft. Forms also require an explicit send, a
 <a name="collaboration"></a>
 ## 协作与上下文 / Collaboration and context
 
-上游已有并行 Subagent；这里展示的是**按会话启用的协作模式**。默认开发小组由架构师、开发、测试和代码审查组成，主助手不计入这四名成员。主助手保留自身授权，按需委派，统一汇总；成员失败并不阻止主助手继续。
-
+上游已有并行 Subagent；这里展示的是**按会话启用的协作模式**。默认开发小组由架构师、开发、测试和代码审查组成，主助手不计入这四名成员。主助手保留自身授权，按需委派，统一汇总；成员失败并不阻止主助手继续。  
 Upstream already supports parallel Subagents. This example shows **per-chat collaboration**. The default development team consists of Architecture, Development, Testing, and Code Review. The main assistant retains its own permissions, delegates as needed, and consolidates results even if a member fails.
 
 ```mermaid
@@ -80,15 +76,13 @@ flowchart LR
     B -->|无需委派 / No delegation| E
 ```
 
-较长会话会在模型预算内优先保留较新的完整轮次，不拆开工具调用和结果；模型窗口大，不代表每次都发送全部历史。参见[协作模式说明](CONVERSATION_COLLABORATION.md)。
-
+较长会话会在模型预算内优先保留较新的完整轮次，不拆开工具调用和结果；模型窗口大，不代表每次都发送全部历史。参见[协作模式说明](CONVERSATION_COLLABORATION.md)。  
 For long chats, recent complete turns are prioritized within the model budget. Tool calls stay with their results; a larger window does not mean all history is sent on every turn.
 
 <a name="background"></a>
 ## 后台操作 / Background operation
 
-后台虚拟屏和接管能力已经存在于 v4.0.0。Eta Flow 的变化重点是小窗收起、接管及结果确认，而不是新增后台屏本身。
-
+后台虚拟屏和接管能力已经存在于 v4.0.0。Eta Flow 的变化重点是小窗收起、接管及结果确认，而不是新增后台屏本身。  
 The virtual display and takeover already existed in v4.0.0. Eta Flow refines preview visibility, takeover, and outcome reporting rather than introducing the background display itself.
 
 1. 在后台屏打开目标应用，用操作小窗查看进度。 / Run the app on the background display and inspect progress in the viewer.

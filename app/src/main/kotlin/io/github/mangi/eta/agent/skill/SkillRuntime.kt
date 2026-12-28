@@ -150,8 +150,9 @@ private class BuiltinSkillAssetStore(
 
     fun seedMissingBuiltins(registryStore: SkillRegistryStore) {
         val registry = registryStore.read()
+        val currentBuiltins = listBuiltins()
         var changed = false
-        listBuiltins().forEach { builtin ->
+        currentBuiltins.forEach { builtin ->
             val entry = registry[builtin.id]
             if (entry?.installState == INSTALL_STATE_REMOVED_BUILTIN) return@forEach
             if (entry?.source == USER_SOURCE) return@forEach
@@ -378,16 +379,20 @@ class SkillIndexService(
     }
 
     /** 文件提交成功后，以单次 Room 事务登记用户 Skill，并同步清除索引缓存。 */
-    internal fun registerInstalledUserSkills(skillIds: List<String>) {
+    internal fun registerInstalledUserSkills(
+        skillIds: List<String>,
+        enabledById: Map<String, Boolean> = emptyMap(),
+    ) {
         withMutationLock {
             synchronized(indexLock) {
                 require(skillIds.none { builtinStore.findBuiltin(it) != null }) {
                     "不能把内置 Skill 登记为用户 Skill"
                 }
+                require(enabledById.keys.all { it in skillIds }) { "enabled state includes an unselected Skill" }
                 val registry = registryStore.readStrict()
                 skillIds.distinct().forEach { skillId ->
                     registry[skillId] = SkillRegistryEntry(
-                        enabled = true,
+                        enabled = enabledById[skillId] ?: true,
                         source = USER_SOURCE,
                         installState = INSTALL_STATE_INSTALLED,
                     )
@@ -612,6 +617,7 @@ class SkillLoader(private val skillsRoot: File) {
             scriptsDir = File(skillDir, "scripts").takeIf { it.isDirectory }?.absolutePath,
             assetsDir = File(skillDir, "assets").takeIf { it.isDirectory }?.absolutePath,
             triggerReason = triggerReason,
+            revision = parsed.revision,
         )
     }
 }

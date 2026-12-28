@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
@@ -144,10 +145,12 @@ import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.chat.ChatActionIcons
+import io.github.mangi.eta.ui.components.pane.ConversationPaneIcons
 
 internal object ConversationPanelMetrics {
     val PaneHorizontalPadding = 16.dp
@@ -272,7 +275,18 @@ internal fun ConversationPaneTopBar(
             }
         }
         AppearanceUiStyle.MIUIX -> {
-            TopBarBackdrop(backdrop = miuixBackdrop) {
+            val fallbackBandBrush = remember(containerColor) {
+                Brush.verticalGradient(
+                    0.0f to containerColor,
+                    0.8f to containerColor.copy(alpha = 0.94f),
+                    1.0f to Color.Transparent,
+                )
+            }
+            TopBarBackdrop(
+                progressiveBackdrop = progressiveTopBarBackdrop(miuixBackdrop),
+                backgroundColor = containerColor,
+                fallbackBrush = fallbackBandBrush,
+            ) {
                 Box(modifier = modifier.fillMaxWidth()) {
                     barContent()
                 }
@@ -359,9 +373,9 @@ private fun PaneNewChatButton(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (dark) Color(0xFF252830) else Color.White, CircleShape)
-                        .border(0.5.dp, if (dark) Color(0x1EFFFFFF) else Color(0x12000000), CircleShape)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (dark) Color(0xFF252830) else Color.White, RoundedCornerShape(12.dp))
+                        .border(0.5.dp, if (dark) Color(0x1EFFFFFF) else Color(0x12000000), RoundedCornerShape(12.dp))
                         .couiButtonFeedback(dark, source, enabled = true)
                         .clickable(
                             interactionSource = source,
@@ -390,10 +404,10 @@ private fun PaneNewChatButton(
                 minWidth = 40.dp,
                 minHeight = 40.dp,
                 backgroundColor = bg.copy(alpha = if (isDark) 0.85f else 0.92f),
-                modifier = Modifier.border(
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(
                     width = 0.5.dp,
                     color = colors.outline.copy(alpha = if (isDark) 0.36f else 0.22f),
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(12.dp),
                 ),
             ) {
                 Icon(
@@ -532,11 +546,16 @@ internal fun ConversationPaneBottomDock(
             searchExpanded = true
         }
     }
-    BackHandler(enabled = canUseCouiNativeSearchBar && searchExpanded) {
+    val dockFocus = LocalFocusManager.current
+    val closeSearch = {
+        dockFocus.clearFocus(force = true)
         searchExpanded = false
         onSearchChange("")
         keyboard?.hide()
+        Unit
     }
+    BackHandler(enabled = isRevealed && searchExpanded, onBack = closeSearch)
+    LaunchedEffect(isRevealed) { if (!isRevealed) searchExpanded = false }
 
     val permissionsDesc = if (hasPermissionAttention) {
         stringResource(R.string.conversation_permission_attention)
@@ -674,25 +693,33 @@ internal fun ConversationPaneBottomDock(
                     horizontalArrangement = Arrangement.spacedBy(ConversationPanelMetrics.BottomDockGap),
                 ) {
                     PaneSearchCapsule(
+                        onActivate = { searchExpanded = true },
                         query = query,
                         onSearchChange = onSearchChange,
                         couiBackdrop = effectiveCouiBackdrop,
                         modifier = Modifier.weight(1f),
                     )
-                    PaneDockCircleButton(
-                        icon = ConversationPaneIcons.Permissions,
-                        contentDescription = permissionsDesc,
-                        showBadge = hasPermissionAttention,
-                        couiBackdrop = effectiveCouiBackdrop,
-                        onClick = onOpenPermissions,
-                    )
-                    PaneDockCircleButton(
-                        icon = ConversationPaneIcons.Settings,
-                        contentDescription = settingsDesc,
-                        showBadge = false,
-                        couiBackdrop = effectiveCouiBackdrop,
-                        onClick = onOpenSettings,
-                    )
+                    if (searchExpanded) {
+                        Text(
+                            text = cancelText,
+                            modifier = Modifier.clickable(onClick = closeSearch).padding(12.dp),
+                        )
+                    } else {
+                        PaneDockCircleButton(
+                            icon = ConversationPaneIcons.Permissions,
+                            contentDescription = permissionsDesc,
+                            showBadge = hasPermissionAttention,
+                            couiBackdrop = effectiveCouiBackdrop,
+                            onClick = onOpenPermissions,
+                        )
+                        PaneDockCircleButton(
+                            icon = ConversationPaneIcons.Settings,
+                            contentDescription = settingsDesc,
+                            showBadge = false,
+                            couiBackdrop = effectiveCouiBackdrop,
+                            onClick = onOpenSettings,
+                        )
+                    }
                 }
             }
         }
@@ -703,6 +730,7 @@ private class PaneSearchSyncState(var lastSynced: String)
 
 @Composable
 private fun PaneSearchCapsule(
+    onActivate: () -> Unit,
     query: String,
     onSearchChange: (String) -> Unit,
     couiBackdrop: CouiBackdrop?,
@@ -810,7 +838,10 @@ private fun PaneSearchCapsule(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
-                            .onFocusChanged { isFocused = it.isFocused },
+                            .onFocusChanged {
+                                isFocused = it.isFocused
+                                if (it.isFocused) onActivate()
+                            },
                         lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = textStyle,
                         cursorBrush = SolidColor(accentColor),
@@ -918,7 +949,7 @@ private fun PaneDockCircleButton(
         if (isCoui) {
             CouiPaneFloatingSurface(
                 modifier = Modifier.fillMaxSize(),
-                shape = CouiTopAppBarButtonDefaults.circleShape,
+                shape = RoundedCornerShape(12.dp),
                 capsule = false,
                 couiBackdrop = couiBackdrop,
                 focused = false,
@@ -942,7 +973,7 @@ private fun PaneDockCircleButton(
                 modifier = Modifier
                     .fillMaxSize()
                     .dropShadow(
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(12.dp),
                         shadow = Shadow(
                             radius = 10.dp,
                             color = Color.Black,
@@ -957,7 +988,8 @@ private fun PaneDockCircleButton(
                     backgroundColor = bgColor,
                     modifier = Modifier
                         .fillMaxSize()
-                        .border(0.5.dp, borderColor, CircleShape),
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(0.5.dp, borderColor, RoundedCornerShape(12.dp)),
                 ) {
                     Icon(
                         imageVector = icon,

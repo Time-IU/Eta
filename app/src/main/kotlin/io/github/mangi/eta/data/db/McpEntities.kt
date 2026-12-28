@@ -10,6 +10,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 @Entity(tableName = "mcp_servers")
 internal data class McpServerEntity(
@@ -41,7 +42,7 @@ internal fun McpServerSetting.toEntity(): McpServerEntity = McpServerEntity(
     enabled = enabled,
     protocolMode = protocolMode,
     authorizationType = authorizationType,
-    toolsJson = mcpJson.encodeToString(ListSerializer(McpToolDefinition.serializer()), tools),
+    toolsJson = mcpJson.encodeToString(ListSerializer(serializer<McpToolDefinition>()), tools),
     enabledToolNamesJson = mcpJson.encodeToString(SetSerializer(String.serializer()), enabledToolNames),
     createdAt = createdAt,
     sortOrder = sortOrder,
@@ -59,7 +60,7 @@ internal fun McpServerEntity.toDomain(): McpServerSetting = McpServerSetting(
     protocolMode = protocolMode,
     authorizationType = authorizationType,
     tools = runCatching {
-        mcpJson.decodeFromString(ListSerializer(McpToolDefinition.serializer()), toolsJson)
+        mcpJson.decodeFromString(ListSerializer(serializer<McpToolDefinition>()), toolsJson)
     }.getOrDefault(emptyList()),
     enabledToolNames = runCatching {
         mcpJson.decodeFromString(SetSerializer(String.serializer()), enabledToolNamesJson)

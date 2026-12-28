@@ -5,9 +5,9 @@ import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.enabledModel
-import io.github.mangi.eta.ui.components.formatCacheHitPercent
-import io.github.mangi.eta.ui.components.formatStatDuration
-import io.github.mangi.eta.ui.components.formatTokensPerSecond
+import io.github.mangi.eta.ui.components.chat.formatCacheHitPercent
+import io.github.mangi.eta.ui.components.chat.formatStatDuration
+import io.github.mangi.eta.ui.components.chat.formatTokensPerSecond
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -179,6 +179,52 @@ class AgentModelPickerProjectorTest {
         assertEquals(100_000, usage.contextWindow)
         assertEquals(0.82f, usage.progress ?: 0f, 0.0001f)
         assertEquals("82K / 100K tokens · 82.0%", formatContextUsage(usage))
+    }
+
+    @Test
+    fun cacheHitRateFormattingUsesPromptTotalAndUnknownWhenUnavailable() {
+        assertEquals("50%", formatCacheHitRate(500, 1_000, java.util.Locale.US))
+        assertEquals("12.5%", formatCacheHitRate(1_000, 8_000, java.util.Locale.US))
+        assertNull(formatCacheHitRate(0, 0, java.util.Locale.US))
+        assertNull(formatCacheHitRate(-1, 1_000, java.util.Locale.US))
+    }
+
+    @Test
+    fun contextSnapshotUsesCompactCountsWithNoSpacesOrPercentage() {
+        assertEquals("515.96K/1M", formatContextSnapshot(515_960, 1_000_000, java.util.Locale.US))
+        assertNull(formatContextSnapshot(null, 1_000_000, java.util.Locale.US))
+        assertNull(formatContextSnapshot(12, 0, java.util.Locale.US))
+    }
+
+    @Test
+    fun streamingTokenEstimateTrackerCountsOnlyNewTextAndResetsPerMessage() {
+        val tracker = StreamingTokenEstimateTracker()
+        assertEquals(2, tracker.update("assistant-a", "hello"))
+        assertEquals(3, tracker.update("assistant-a", "hello world"))
+        assertEquals(7, tracker.update("assistant-a", "hello world你好世界"))
+        assertEquals(1, tracker.update("assistant-b", "ok"))
+        assertEquals(0, tracker.update(null, null))
+    }
+
+    @Test
+    fun streamingRateUsesEstimatedTokenDeltaAndElapsedWindow() {
+        assertEquals(40.0, requireNotNull(estimateStreamingTokensPerSecond(20, 500)), 0.001)
+        assertNull(estimateStreamingTokensPerSecond(0, 500))
+        assertNull(estimateStreamingTokensPerSecond(20, 0))
+    }
+
+    @Test
+    fun missingUsageInNewTurnDoesNotReusePreviousTurnRequestMetrics() {
+        val messages = listOf(
+            UserMessageUi(id = "u1", content = "old"),
+            AgentMessageUi(id = "a1", content = "old", usage = TokenUsageUi(contextTokens = 70, inputTokens = 100)),
+            UserMessageUi(id = "u2", content = "new"),
+            AgentMessageUi(id = "a2", content = "new", usage = null),
+        )
+        val result = latestContextUsage(messages, AgentModelOptionUi("m", "p", "Provider", "openai", "model", "Model", 1_000))
+        assertNull(result.latestUsage)
+        assertEquals(70, result.contextTokens)
+        assertEquals(1_000, result.contextWindow)
     }
 
     @Test

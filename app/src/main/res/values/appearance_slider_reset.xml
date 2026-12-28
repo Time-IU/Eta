@@ -1,0 +1,4 @@
+<resources>
+  <string name="appearance_reset_sliders">Restore slider defaults</string>
+  <string name="appearance_reset_sliders_summary">Resets only the conversation list swipe area, swipe sensitivity, swipe distance to switch, and interface scale.</string>
+</resources>

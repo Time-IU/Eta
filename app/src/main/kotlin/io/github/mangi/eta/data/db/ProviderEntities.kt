@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.CustomBody
@@ -26,6 +27,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 @Serializable
 @Entity(tableName = "model_providers")
@@ -48,6 +50,10 @@ internal data class ProviderEntity(
     @ColumnInfo(name = "anthropic_version") val anthropicVersion: String,
     @ColumnInfo(name = "auth_mode", defaultValue = "'api_key'")
     val authMode: String = ProviderAuthModes.API_KEY,
+    @ColumnInfo(name = "vertex_project", defaultValue = "''")
+    val vertexProject: String = "",
+    @ColumnInfo(name = "vertex_location", defaultValue = "'global'")
+    val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
 )
 
 @Serializable
@@ -123,13 +129,18 @@ internal fun ProviderSetting.toEntity(): ProviderEntity =
             is OpenAiCompatibleProviderSetting -> endpointMode
             is CustomProviderSetting -> endpointMode
             is AnthropicProviderSetting -> OpenAiEndpointMode.CHAT_COMPLETIONS
-            is GeminiProviderSetting -> ""
+            is GeminiProviderSetting -> GeminiEndpointMode.normalize(endpointMode)
         },
         hostedWebSearchEnabled = hostedWebSearchEnabled,
         anthropicVersion = when (this) {
             is AnthropicProviderSetting -> anthropicVersion
             else -> AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION
         },
+        vertexProject = (this as? GeminiProviderSetting)?.vertexProject.orEmpty(),
+        vertexLocation = (this as? GeminiProviderSetting)?.vertexLocation
+            ?.trim()
+            ?.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION }
+            ?: GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
     )
 
 internal fun ProviderSetting.toModelEntities(): List<ProviderModelEntity> =
@@ -180,6 +191,9 @@ internal fun ProviderWithModels.toDomain(): ProviderSetting {
             customBody = ProviderJson.decodeBody(provider.customBodyJson),
             createdAt = provider.createdAt,
             hostedWebSearchEnabled = provider.hostedWebSearchEnabled,
+            endpointMode = GeminiEndpointMode.normalize(provider.endpointMode),
+            vertexProject = provider.vertexProject,
+            vertexLocation = provider.vertexLocation.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION },
         )
 
         ProviderTypes.CUSTOM -> CustomProviderSetting(
@@ -300,8 +314,8 @@ private object ProviderJson {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-    private val headersSerializer = ListSerializer(CustomHeader.serializer())
-    private val bodySerializer = ListSerializer(CustomBody.serializer())
+    private val headersSerializer = ListSerializer(serializer<CustomHeader>())
+    private val bodySerializer = ListSerializer(serializer<CustomBody>())
     private val stringsSerializer = ListSerializer(String.serializer())
 
     fun encodeHeaders(headers: List<CustomHeader>): String =
@@ -323,13 +337,13 @@ private object ProviderJson {
         runCatching { json.decodeFromString(stringsSerializer, raw) }.getOrDefault(emptyList())
 
     fun encodeReasoningCapabilities(capabilities: ModelReasoningCapabilities?): String =
-        capabilities?.let { json.encodeToString(ModelReasoningCapabilities.serializer(), it) } ?: "null"
+        capabilities?.let { json.encodeToString(serializer<ModelReasoningCapabilities>(), it) } ?: "null"
 
     fun decodeReasoningCapabilities(raw: String): ModelReasoningCapabilities? =
         raw.takeUnless { it.isBlank() || it == "null" }
             ?.let { encoded ->
                 runCatching {
-                    json.decodeFromString(ModelReasoningCapabilities.serializer(), encoded)
+                    json.decodeFromString(serializer<ModelReasoningCapabilities>(), encoded)
                 }.getOrNull()
             }
 }

@@ -1,0 +1,4 @@
+<resources>
+  <string name="appearance_reset_sliders">還原滑桿預設值</string>
+  <string name="appearance_reset_sliders_summary">僅重設對話列表橫向滑動區域、滑動靈敏度、滑動切換距離和介面縮放。</string>
+</resources>

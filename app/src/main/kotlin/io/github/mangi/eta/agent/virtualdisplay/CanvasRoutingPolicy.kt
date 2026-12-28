@@ -57,9 +57,6 @@ internal object CanvasRoutingPolicy {
             FLAG_OWN_FOCUS or
             FLAG_STEAL_TOP_FOCUS_DISABLED
 
-    // Android 13 尚无独立焦点与禁止抢占顶层焦点的组合能力，后台画布从 Android 14 起启用。
-    fun supportsBackgroundDisplay(sdkInt: Int): Boolean = sdkInt >= 34
-
     fun hasRequiredDisplayFlags(flags: Int): Boolean {
         val required = DISPLAY_FLAG_TRUSTED or DISPLAY_FLAG_OWN_FOCUS or DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
         return flags and required == required
@@ -205,7 +202,6 @@ internal object CanvasRoutingPolicy {
         ownPackage: String = "io.github.mangi.eta",
     ): CanvasLaunchPlan {
         if (!virtualDisplayEnabled) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "virtual_disabled")
-        if (!backendAvailable) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "backend_unavailable")
         if (requested == RequestedDisplay.MAIN) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "requested_main")
         val normalizedTarget = targetPackage?.trim().orEmpty()
         if (normalizedTarget.isNotEmpty()) {
@@ -214,10 +210,12 @@ internal object CanvasRoutingPolicy {
             }
             // 同包名应用正处于物理主屏前台：若在虚拟屏启动，Android 会将该 Task 从主屏抽走，直接破坏用户当前视线。
             val normalizedForeground = foregroundPackageOnMainDisplay?.trim().orEmpty()
-            if (normalizedForeground.isNotEmpty() && normalizedTarget == normalizedForeground) {
+            // Explicit virtual uses the session conflict/approval flow, not an implicit main launch.
+            if (requested == RequestedDisplay.AUTO && normalizedForeground.isNotEmpty() && normalizedTarget == normalizedForeground) {
                 return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "already_on_main")
             }
         }
+        if (!backendAvailable) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "backend_unavailable")
         return when (requested) {
             RequestedDisplay.VIRTUAL -> CanvasLaunchPlan(CanvasTarget.VIRTUAL_DISPLAY, "requested_virtual")
             RequestedDisplay.AUTO -> CanvasLaunchPlan(CanvasTarget.VIRTUAL_DISPLAY, "auto_virtual")

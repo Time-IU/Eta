@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -21,15 +20,19 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import io.github.mangi.eta.ui.components.AnswerActionButton
+import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.chat.AnswerActionButton
 import top.yukonga.miuix.kmp.basic.TooltipBox
 
 /** Both roles share one builder, one native Compose Dialog, and the same compact row metrics. */
@@ -48,6 +51,8 @@ internal fun CustomMessageActionsHost(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val composer = LocalCustomComposer.current
+    val copyFeedback = remember(composer, messageId, text, enabled) { MessageCopyFeedback() }
+    val attachReference = LocalCustomReference.current
     val speech = key(composer, messageId) { rememberCustomSpeechController(messageId, enabled) }
     val persistence = LocalCustomMessagePersistence.current
     val saveController = key(composer, messageId, text) { rememberMessageSaveActions(persistence) }
@@ -61,6 +66,13 @@ internal fun CustomMessageActionsHost(
     }
     val expanded = interaction.menuOpen
     val selecting = enabled && interaction.selecting
+    val paneSelectionLock = io.github.mangi.eta.ui.components.LocalChatSelectionLock.current
+    val selectionToken = remember { Any() }
+    androidx.compose.runtime.DisposableEffect(paneSelectionLock, selectionToken, selecting) {
+        if (selecting) paneSelectionLock?.acquire(selectionToken)
+        onDispose { paneSelectionLock?.release(selectionToken) }
+    }
+
     var selectedText by remember(composer, messageId, text, enabled) { mutableStateOf<String?>(null) }
     var menuSelectionText by remember(composer, messageId, text, enabled) { mutableStateOf<String?>(null) }
     val selectionReader = remember(composer, messageId, text, enabled) { mutableStateOf<(() -> String)?>(null) }
@@ -81,6 +93,12 @@ internal fun CustomMessageActionsHost(
         selectedText = null
         menuSelectionText = null
         selectionReader.value = null
+    }
+    fun copySelection(selected: String) {
+        clipboard.setText(AnnotatedString(selected))
+        finishSelection()
+        // The message footer may be off-screen when selecting a long response.
+        notice(context.getString(R.string.copy_copied))
     }
     fun beginSelection() {
         if (enabled && text.isNotBlank()) {
@@ -131,7 +149,7 @@ internal fun CustomMessageActionsHost(
             if (enabled) {
                 add(CustomSelectionAction.COPY)
                 add(CustomSelectionAction.SPEAK)
-                if (composer != null) add(CustomSelectionAction.QUOTE)
+                if (attachReference != null) add(CustomSelectionAction.QUOTE)
             }
             add(CustomSelectionAction.DONE)
         },
@@ -139,13 +157,13 @@ internal fun CustomMessageActionsHost(
             when {
                 action == CustomSelectionAction.DONE -> finishSelection()
                 !enabled -> notice("消息处理中，暂不可用")
-                action == CustomSelectionAction.QUOTE && composer == null -> notice("当前没有可引用的输入框")
+                action == CustomSelectionAction.QUOTE && attachReference == null -> notice("当前没有可引用的输入框")
                 selected.isBlank() -> notice("尚未选中文字")
                 else -> when (action) {
-                    CustomSelectionAction.COPY -> clipboard.setText(AnnotatedString(selected))
+                    CustomSelectionAction.COPY -> copySelection(selected)
                     CustomSelectionAction.SPEAK -> speak(selected)
                     CustomSelectionAction.QUOTE -> {
-                        composer?.let { it.setTextAndPlaceCursorAtEnd(quoteWithDraft(selected, it.text.toString())) }
+                        attachReference?.invoke(messageId, selected)
                         finishSelection()
                     }
                     CustomSelectionAction.DONE -> Unit
@@ -166,9 +184,12 @@ internal fun CustomMessageActionsHost(
             AnswerActionButton(Icons.Rounded.FormatQuote, "引用追问", {
                 when {
                     !enabled -> notice("消息处理中，暂不可用")
-                    composer == null -> notice("当前没有可引用的输入框")
-                    text.isBlank() -> notice("没有可选取的文字")
-                    else -> beginSelection()
+                    attachReference == null -> notice("当前没有可引用的输入框")
+                    actionText.isBlank() -> notice("没有可引用的文字")
+                    else -> {
+                        attachReference.invoke(messageId, if (selecting) actionText else null)
+                        finishSelection()
+                    }
                 }
             })
         }
@@ -182,8 +203,9 @@ internal fun CustomMessageActionsHost(
         }
     }
     Column {
-        key(composer, messageId, text) {
+        key(composer, messageId) {
             CompositionLocalProvider(
+                LocalBeginMessageSelection provides (if (enabled && !selecting) ({ beginSelection() }) else null),
                 LocalCustomSelectionActions provides selectionActions,
                 LocalCustomMessageActionSlots provides toolbar,
             ) {
@@ -192,6 +214,7 @@ internal fun CustomMessageActionsHost(
                 }
             }
         }
+        MessageCopiedLabel(copyFeedback, Modifier.align(Alignment.End))
         CustomSpeechControls(speech, messageId)
     }
     // Stable host-level render, never conditional on the menu/selection state.
@@ -205,13 +228,18 @@ internal fun CustomMessageActionsHost(
         else -> null
     }
     val actions = listOf(
-        MessageMenuAction("复制", Icons.Rounded.ContentCopy, emptyReason) { clipboard.setText(AnnotatedString(actionText)) },
+        MessageMenuAction("复制", Icons.Rounded.ContentCopy, emptyReason) {
+            if (selecting) copySelection(actionText) else copyFeedback.copy(actionText, clipboard::setText)
+        },
         MessageMenuAction("选取文字", Icons.Rounded.SelectAll, if (text.isBlank()) "没有可选取的文字" else null) { beginSelection() },
         MessageMenuAction("朗读", Icons.AutoMirrored.Rounded.VolumeUp, emptyReason) { speak(actionText) },
         MessageMenuAction("分享", Icons.Rounded.Share, emptyReason) { share(actionText) },
         MessageMenuAction("删除", Icons.Rounded.Delete, if (onDelete == null) "当前消息不能删除" else null) { onDelete?.invoke() },
         MessageMenuAction("引用追问", Icons.Rounded.FormatQuote,
-            if (composer == null) "当前没有可引用的输入框" else if (text.isBlank()) "没有可选取的文字" else null) { beginSelection() },
+            if (attachReference == null) "当前没有可引用的输入框" else emptyReason) {
+                attachReference?.invoke(messageId, if (selecting) actionText else null)
+                finishSelection()
+            },
         MessageMenuAction("保存记忆", Icons.Rounded.Memory, saveReason) { save(false, actionText) },
         MessageMenuAction("保存技能", Icons.Rounded.RocketLaunch, saveReason) { save(true, actionText) },
         MessageMenuAction("在新对话中继续", Icons.AutoMirrored.Rounded.CallSplit,

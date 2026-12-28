@@ -1,9 +1,10 @@
 package io.github.mangi.eta.data.repository
 
 import android.content.SharedPreferences
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
@@ -17,6 +18,8 @@ import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.SubagentSettings
+import io.github.mangi.eta.data.model.SubagentModelIndex
+import io.github.mangi.eta.data.model.SubagentProfileDefault
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.model.runtimeProviderType
 import io.github.mangi.eta.data.model.selectedOrFirstModel
@@ -37,6 +40,10 @@ internal object RuntimeConfigRepository {
     fun selectedProviderIdFlow() = SettingsDataStore.selectedProviderIdFlow()
 
     fun selectedModelIdFlow() = SettingsDataStore.selectedModelIdFlow()
+
+    fun cachedSelectedProviderId(): String? = SettingsDataStore.cachedSettingsOrNull()?.selectedProviderId
+
+    fun cachedSelectedModelId(): String? = SettingsDataStore.cachedSettingsOrNull()?.selectedModelId
 
     fun subagentSettingsFlow() = SettingsDataStore.subagentSettingsFlow()
 
@@ -74,6 +81,31 @@ internal object RuntimeConfigRepository {
             null
         } ?: currentRuntimeConfig() ?: return null
         return applyAssistantOverlaySettings(base, settings)
+    }
+
+    /** 锁屏问答只读取已有选择，指定模型失效时不得把问题转发给其他模型。 */
+    suspend fun lockedWakeQuestionRuntimeConfig(): AgentModelClient.ModelConfig? {
+        val overlay = SettingsDataStore.assistantOverlaySettings()
+        val global = if (overlay.modelId.isNullOrBlank()) SettingsDataStore.settings() else null
+        val base = resolveLockedWakeModel(
+            ProviderRepository.allProviders(), overlay.modelId, global?.selectedProviderId, global?.selectedModelId,
+        ) ?: return null
+        return applyAssistantOverlaySettings(base, overlay)
+    }
+
+    internal fun resolveLockedWakeModel(
+        providers: List<ProviderSetting>,
+        overlayModelId: String?,
+        selectedProviderId: String?,
+        selectedModelId: String?,
+    ): AgentModelClient.ModelConfig? {
+        val target = if (!overlayModelId.isNullOrBlank()) {
+            providers.enabledModel(overlayModelId)
+        } else {
+            if (selectedProviderId.isNullOrBlank() || selectedModelId.isNullOrBlank()) return null
+            providers.filter { it.id == selectedProviderId }.enabledModel(selectedModelId)
+        } ?: return null
+        return buildRuntimeConfig(target.provider, target.model)
     }
 
     internal fun applyAssistantOverlaySettings(
@@ -154,33 +186,79 @@ internal object RuntimeConfigRepository {
             subagentTools = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
-            supportsSearchSuggestions = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
         )
     }
 
-    /**
-     * 解析 Subagent 实际运行所用的模型配置。
-     *
-     * 指定了独立子模型且该模型仍处于启用状态时优先使用子模型，否则平滑回退到主模型；
-     * 工具开关继承父请求，并强制关闭 `subagentTools` 防止递归派发。
-     */
+    private suspend fun subagentIndex(modelId: String?): SubagentModelIndex {
+        if (modelId.isNullOrBlank()) return SubagentModelIndex(emptyList())
+        ProviderRepository.ensureBuiltInsMerged()
+        return SubagentModelIndex(ProviderRepository.allProviders())
+    }
+
+    suspend fun commanderConfig(
+        primary: AgentModelClient.ModelConfig,
+        choice: SubagentProfileDefault,
+    ): AgentModelClient.ModelConfig = resolveCommanderConfig(primary, choice, subagentIndex(choice.modelId))
+
+    /** Preserve the parent permission ceiling when switching providers. */
+    internal fun resolveCommanderConfig(
+        primary: AgentModelClient.ModelConfig,
+        choice: SubagentProfileDefault,
+        index: SubagentModelIndex,
+    ): AgentModelClient.ModelConfig {
+        val base = if (choice.modelId.isBlank()) primary else {
+            resolveSubagentConfig(primary, SubagentSettings(), index, overrideModelId = choice.modelId)
+        }
+        val effort = commanderEffort(base.reasoningCapabilities, base.effectiveReasoningEffort, choice.effort)
+        return base.copy(
+            subagentTools = primary.subagentTools,
+            hostedWebSearchEnabled = false,
+            thinkingEnabled = effort.enablesReasoning,
+            reasoningEffort = effort,
+        )
+    }
+
+    internal fun commanderEffort(
+        capabilities: ModelReasoningCapabilities?,
+        inherited: ReasoningEffort,
+        wire: String,
+    ): ReasoningEffort {
+        if (wire.isBlank()) return inherited
+        val requested = requireNotNull(ReasoningEffort.fromWireValue(wire))
+        require(requested in capabilities?.selectableEfforts.orEmpty()) { "指挥官模型不支持此推理等级" }
+        return requested
+    }
+
     suspend fun subagentRuntimeConfig(
         primaryConfig: AgentModelClient.ModelConfig,
+        overrideModelId: String? = null,
+        overrideEffortWire: String? = null,
     ): AgentModelClient.ModelConfig {
-        val settings = SettingsDataStore.subagentSettings()
-        val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
-        val resolvedSecondary = if (secondaryModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged()
-            ProviderRepository.allProviders().enabledModel(secondaryModelId)
-        } else {
-            null
+        val settings = if (overrideModelId == null) SettingsDataStore.subagentSettings() else SubagentSettings()
+        val index = subagentIndex(overrideModelId ?: settings.modelId)
+        return resolveSubagentConfig(primaryConfig, settings, index, overrideModelId, overrideEffortWire)
+    }
+
+    internal fun resolveSubagentConfig(
+        primaryConfig: AgentModelClient.ModelConfig,
+        settings: SubagentSettings,
+        index: SubagentModelIndex,
+        overrideModelId: String? = null,
+        overrideEffortWire: String? = null,
+    ): AgentModelClient.ModelConfig {
+        // Only the ordinary saved preference is best-effort. An authorized override or a
+        // pinned commander must never silently run on another provider (including primary).
+        val resolvedSecondary = if (overrideModelId == null) index.resolve(settings.modelId) else {
+            requireNotNull(index.resolve(overrideModelId)) { "指定的模型不可用或不唯一，请重新选择" }
         }
         val base = resolvedSecondary?.let { (provider, model) ->
             buildRuntimeConfig(provider, model)
         } ?: primaryConfig
-        val explicitEffort = settings.resolvedReasoningEffort
+        val explicitEffort = if (overrideModelId != null || overrideEffortWire != null) {
+            overrideEffortWire?.let { ReasoningEffort.fromWireValue(it) }
+        } else settings.resolvedReasoningEffort
         val effort = when {
             explicitEffort != null -> {
                 val capabilities = base.reasoningCapabilities
@@ -203,7 +281,6 @@ internal object RuntimeConfigRepository {
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
-            supportsSearchSuggestions = false,
         )
     }
 
@@ -250,6 +327,24 @@ internal object RuntimeConfigRepository {
         return buildRuntimeConfig(provider, model)
     }
 
+    /**
+     * 入口侧把用户开关并到运行配置上，供自动任务、语音等非界面入口使用。
+     *
+     * [buildRuntimeConfig] 只描述模型与凭据，工具开关取的是 [AgentModelClient.ModelConfig]
+     * 的默认值（终端与敏感读取默认关闭）。Runtime 侧的 AgentRuntimePolicy 只做「与本机
+     * 权限取交集」，无法把默认关闭的开关放大回来，所以入口必须自己带上用户开关。
+     */
+    fun withEntryToolPermissions(
+        config: AgentModelClient.ModelConfig,
+    ): AgentModelClient.ModelConfig = config.copy(
+        terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
+        browserTools = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS),
+        deviceDirectTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
+        deviceSensitiveReadTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
+        deviceSensitiveActionTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
+        subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+    )
+
     /** 会话绑定的模型仍可用时使用它，否则回落到默认模型。 */
     suspend fun runtimeConfigFor(modelId: String?): AgentModelClient.ModelConfig? {
         ProviderRepository.ensureBuiltInsMerged()
@@ -287,6 +382,8 @@ internal object RuntimeConfigRepository {
         json.encodeToString(if (config.authMode == ProviderAuthModes.API_KEY) config else config.copy(apiKey = ""))
 
     fun buildRuntimeConfig(provider: ProviderSetting, model: Model): AgentModelClient.ModelConfig {
+        // 尊重用户清空提示词的选择：留空就是留空，不再回填默认提示词。
+        // 角色卡会话由角色卡提示词接管；运行规则与工具边界在 AgentPromptBuilder 里另行拼接。
         val systemPrompt = provider.systemPrompt.orEmpty().trim()
         val sourceType = ProviderSourceRegistry.resolve(provider)
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
@@ -301,6 +398,7 @@ internal object RuntimeConfigRepository {
             apiKey = provider.apiKey.trim().takeIf { provider.authMode == ProviderAuthModes.API_KEY }.orEmpty(),
             authMode = provider.authMode,
             model = model.modelId.trim(),
+            configuredModelId = model.id,
             modelDisplayName = model.displayName.trim(),
             contextWindow = model.effectiveContextWindow,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
@@ -309,6 +407,13 @@ internal object RuntimeConfigRepository {
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
             openAiEndpointMode = endpointMode,
+            geminiEndpointMode = (provider as? GeminiProviderSetting)?.endpointMode
+                ?.let(GeminiEndpointMode::normalize)
+                ?: GeminiEndpointMode.AI_STUDIO,
+            vertexProject = (provider as? GeminiProviderSetting)?.vertexProject?.trim().orEmpty(),
+            vertexLocation = (provider as? GeminiProviderSetting)?.vertexLocation?.trim()
+                ?.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION }
+                ?: GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
             hostedWebSearchEnabled = provider.hostedWebSearchEnabled,
             thinkingEnabled = reasoningCapabilities != null,
             reasoningEffort = reasoningCapabilities?.let { ReasoningEffort.DEFAULT }
@@ -321,6 +426,7 @@ internal object RuntimeConfigRepository {
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
         if (provider is GeminiProviderSetting) {
+            if (provider.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             return GeminiModelCapabilities.resolveReasoning(model)
         }
         val sourceType = ProviderSourceRegistry.resolve(provider)

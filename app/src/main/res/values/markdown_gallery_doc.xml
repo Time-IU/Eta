@@ -1,0 +1,22 @@
+<resources>
+    <string name="markdown_gallery_invalid">Invalid image gallery payload</string>
+    <string name="markdown_gallery_image">Image</string>
+    <string name="markdown_gallery_load">Load image</string>
+    <string name="markdown_gallery_unavailable">Trusted attachment unavailable</string>
+    <string name="markdown_gallery_save">Save</string>
+    <string name="markdown_gallery_share">Share</string>
+    <string name="markdown_doc_invalid">Invalid document payload</string>
+    <string name="markdown_doc_export">Export Markdown</string>
+    <string name="markdown_doc_save">Save local copy</string>
+    <string name="markdown_doc_saved">Local copy saved</string>
+    <string name="markdown_doc_storage_failed">Could not read or save the local copy</string>
+    <string name="markdown_doc_edit_invalid">Enter a title and keep the document within the size limit</string>
+    <string name="markdown_doc_preview">Preview</string>
+    <string name="markdown_doc_hide_preview">Hide preview</string>
+    <string name="markdown_doc_export_failed">Could not export Markdown</string>
+    <string name="markdown_gallery_loading">Loading image…</string>
+    <string name="markdown_gallery_retry">Couldn’t load image. Tap to retry.</string>
+    <string name="markdown_gallery_open_preview">Open image preview</string>
+    <string name="markdown_gallery_close_preview">Close</string>
+    <string name="markdown_gallery_file_error">Couldn’t save or share the image.</string>
+</resources>

@@ -1,14 +1,24 @@
 package io.github.mangi.eta.hook.system
 
-import io.github.mangi.eta.core.HookSupport
+import io.github.mangi.eta.hook.support.HookSupport
 import io.github.mangi.eta.core.AssistantContextFlags
-import io.github.mangi.eta.core.HookInstallation
-import io.github.mangi.eta.core.HookRegistrar
+import io.github.mangi.eta.hook.support.HookInstallation
+import io.github.mangi.eta.hook.support.HookRegistrar
 import io.github.mangi.eta.core.ModuleConfig
 import io.github.mangi.eta.core.ModuleLogger
 import io.github.mangi.eta.core.safeStackTrace
 import io.github.mangi.eta.core.safeLogType
 
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import io.github.mangi.eta.BuildConfig
+import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionProtocol
+import io.github.mangi.eta.agent.voice.BindingBudget
+import io.github.mangi.eta.agent.voice.REPAIR_VOICE
+import io.github.mangi.eta.agent.voice.VoiceBinding
+import io.github.mangi.eta.agent.voice.voiceBinding
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ContentResolver
@@ -140,6 +150,7 @@ internal object AssistantManager {
                                 "AssistantManager: boot completed 时无法取得 mContext"
                             }
                         } else {
+                            registerEmptyBindingRepair(context)
                             schedulePreferenceSelection(
                                 context = context,
                                 logger = logger,
@@ -157,6 +168,58 @@ internal object AssistantManager {
             hookUserLifecycleSelfHeal(hooks, serviceClass, "onUserSwitching", 2)
             hookXiaomiAssistantSettingGuard(hooks)
         }
+    }
+
+    // Separate from managed selection: never claim a role, change assistant, or force a rebuild.
+    private fun registerEmptyBindingRepair(context: Context) {
+        val pkg = BuildConfig.APPLICATION_ID
+        val action = pkg + REPAIR_VOICE
+        val budget = BindingBudget()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val uid = sentFromUid
+                if (uid < 0 || intent.action != action) return
+                runCatching {
+                    val issued = intent.getLongExtra("issued", -1L)
+                    if (issued < 0 || context.packageManager.getPackageUid(pkg, 0) != uid) return
+                    val pending = goAsync() ?: return
+                    java.util.concurrent.ForkJoinPool.commonPool().execute {
+                        try {
+                            runCatching { repairEmptyBinding(context, pkg, issued, budget) }
+                        } finally { pending.finish() }
+                    }
+                }
+            }
+        }
+        runCatching {
+            context.registerReceiver(receiver, IntentFilter(action), AccessibilityProtectionProtocol.PERMISSION,
+                systemHandler, Context.RECEIVER_EXPORTED)
+        }
+    }
+
+    private fun repairEmptyBinding(context: Context, pkg: String, issued: Long, budget: BindingBudget) {
+        // The receiver is registered for the system context's user only. Never default unknown users to 0.
+        val user = android.os.Process.myUserHandle()
+        val current = Class.forName("android.app.ActivityManager").getDeclaredMethod("getCurrentUser")
+        val id = current.invoke(null) as? Int ?: return
+        if (id < 0 || resolveUserHandle(id) != user) return
+        val component = ComponentName(pkg, "io.github.mangi.eta.agent.voice.EtaVoiceInteractionService")
+        val roles = context.getSystemService(RoleManager::class.java) ?: return
+        val holders = roles.javaClass.methods.firstOrNull {
+            it.name == "getRoleHoldersAsUser" && it.parameterTypes.size == 2
+        } ?: return
+        val resolver = context.contentResolver
+        fun empty(): Boolean {
+            val owners = holders.invoke(roles, ModuleConfig.ASSISTANT_ROLE, user) as? List<*> ?: return false
+            return voiceBinding(owners.singleOrNull() == pkg,
+                getSecureStringForUser(resolver, ModuleConfig.SECURE_ASSISTANT, id),
+                getSecureStringForUser(resolver, ModuleConfig.SECURE_VOICE_INTERACTION_SERVICE, id),
+                component.flattenToString(), component.flattenToShortString()) == VoiceBinding.EMPTY
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - issued !in 0L..1500L || !empty() || !budget.take(now)) return
+        if (current.invoke(null) != id || !empty()) return
+        putSecureStringForUser(resolver, ModuleConfig.SECURE_VOICE_INTERACTION_SERVICE, component.flattenToString(), id)
     }
 
     fun scheduleAssistantRecovery(

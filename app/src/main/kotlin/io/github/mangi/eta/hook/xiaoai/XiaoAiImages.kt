@@ -1,6 +1,6 @@
 package io.github.mangi.eta.hook.xiaoai
 
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import java.io.File
 import java.io.FileInputStream
 

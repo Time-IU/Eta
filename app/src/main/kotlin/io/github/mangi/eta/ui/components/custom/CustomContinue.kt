@@ -13,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
-import io.github.mangi.eta.ui.app.AgentAppState
+import io.github.mangi.eta.ui.state.AgentAppState
 import io.github.mangi.eta.ui.app.AgentAppViewModel
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi

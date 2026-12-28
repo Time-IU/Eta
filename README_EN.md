@@ -159,6 +159,6 @@ This project is open source under GPL-3.0; see [LICENSE](LICENSE) for details.
 
 These figures and results describe the earlier unofficial COUI-based v3.4.4 preview, not this merge. The signed APK is reduced from 59.7 MB to 28.1 MB (52.9%) using R8/resource shrinking without removing speech engines, features or UI styles. Streaming Markdown render-target parsing is coalesced at a bounded cadence; network, persisted messages and final text are unchanged.
 
-[Build](BUILD.md) · [Third-party notices](THIRD_PARTY.md)
+[Changes and verification limits](docs/publication-perf-compact/release-notes.md) · [Build](BUILD.md) · [Third-party notices](THIRD_PARTY.md)
 
 Release denotes the build type, not complete device acceptance. No measured CPU/FPS improvement is claimed. Existing custom signing certificate retained; back up before upgrading. Preserves Mangi-11/Eta, Oo0520/Eta-por and third-party source/license notices. Public upload does not establish that combined-source licensing review is complete. No private CI history or signing keys are included.

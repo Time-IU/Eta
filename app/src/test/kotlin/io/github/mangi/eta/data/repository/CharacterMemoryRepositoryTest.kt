@@ -2,7 +2,7 @@ package io.github.mangi.eta.data.repository
 
 import android.content.Context
 import android.content.ContextWrapper
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import java.io.File
 import org.json.JSONObject
@@ -11,11 +11,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import io.github.mangi.eta.testsupport.EtaRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(EtaRobolectricTestRunner::class)
 @Config(sdk = [36])
 class CharacterMemoryRepositoryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()

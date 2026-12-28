@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_reply_note">語音喚醒回應（選用）。請選自己的純人聲錄音，不含音樂或喚醒詞。僅支援裝置內部共用儲存空間中的單聲道 16 位元 PCM WAV，最長 2 秒（不超過 192,044 位元組）。</string>
+    <string name="wake_reply_choose">選擇我的語音錄音</string>
+    <string name="wake_reply_replace">更換語音回應</string>
+    <string name="wake_reply_remove">移除語音回應</string>
+    <string name="wake_reply_invalid">無法使用此錄音。請選擇符合規格的本機 WAV 並授權讀取。</string>
+    <string name="wake_reply_builtin">喚醒時語音回應</string>
+    <string name="wake_reply_builtin_note">用已安裝的系統離線中文音色說「我在」或「在呢」，再開始聽指令。不需要錄音。</string>
+    <string name="wake_reply_here">我在</string>
+    <string name="wake_reply_listening">在呢</string>
+</resources>

@@ -1,9 +1,13 @@
 package io.github.mangi.eta.agent.subagent
 
+import androidx.annotation.StringRes
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.context.PersonalSearchTools
-import io.github.mangi.eta.agent.model.AgentFileToolCatalog
-import io.github.mangi.eta.agent.model.AgentPhoneToolCatalog
-import io.github.mangi.eta.agent.model.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.tool.AgentToolRequirements
+import io.github.mangi.eta.core.AppStrings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,12 +24,18 @@ internal data class SubagentProfile(
     val toolHighlights: List<String>,
     val roleInstruction: String,
     private val allowWriteFilesAndTerminal: Boolean = false,
+    /** 是否允许屏幕/浏览器/灵屏工具（目前只有 screen 这类专用 Subagent 打开）。 */
+    val allowScreenTools: Boolean = false,
     val builtin: Boolean = true,
     val override: Boolean = false,
     val explicitTools: Set<String>? = null,
     val disallowedTools: Set<String> = emptySet(),
     val filePath: String? = null,
+    @StringRes val summaryRes: Int? = null,
 ) {
+    fun localizedSummary(): String =
+        summaryRes?.let { AppStrings.get(it, summary) } ?: summary
+
     fun buildSystemPrompt(): String =
         "$SUBAGENT_ROLE_PREFIX\n\n$roleInstruction"
 
@@ -40,14 +50,26 @@ internal data class SubagentProfile(
     }
 
     fun isToolAllowed(toolName: String): Boolean {
-        if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
+        if (toolName.isBlank() || toolName in RECURSION_TOOLS || toolName in ALWAYS_FORBIDDEN ||
+            toolName in disallowedTools
+        ) {
             return false
         }
+        val guiTool = toolName in GUI_TOOLS || AgentToolRequirements.requiresGuiControl(toolName)
+        if (allowScreenTools && guiTool) return true
+        if (!allowScreenTools && guiTool) return false
         val customAllowlist = explicitTools
         if (customAllowlist != null) {
-            if ("*" in customAllowlist) return true
-            return toolName in customAllowlist ||
-                ("personal_data" in customAllowlist && (toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads))
+            if (toolName in customAllowlist) return true
+            if ("personal_data" in customAllowlist &&
+                (toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads)
+            ) {
+                return true
+            }
+            if ("*" in customAllowlist) {
+                return toolName !in DEFAULT_DEVICE_WRITE_TOOLS
+            }
+            return false
         }
         if (toolName in READ_ONLY_TOOLS || toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads) {
             return true
@@ -60,6 +82,7 @@ internal data class SubagentProfile(
         const val TYPE_EXPLORE = "explore"
         const val TYPE_CODER = "coder"
         const val TYPE_PLAN = "plan"
+        const val TYPE_SCREEN = "screen"
         const val DEFAULT_TYPE = TYPE_EXPLORE
 
         private const val SUBAGENT_ROLE_PREFIX =
@@ -67,9 +90,17 @@ internal data class SubagentProfile(
                 "主 Agent 看不到你的中间思考与工具调用过程，只能看到你结束时的最后一条回复（final message）。" +
                 "不要向终端用户直接提问；如果任务存在歧义或缺少前置条件，请在最终回复中向主 Agent 清晰说明。"
 
-        val FORBIDDEN_TOOLS = setOf(
+        /** 任何 Subagent 都不能用：递归派发与自修改。 */
+        private val RECURSION_TOOLS = setOf(
             AgentSubagentToolCatalog.TOOL_NAME,
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME,
+        )
+
+        /** 屏幕/浏览器/灵屏工具：默认禁，只有 screen 这类专用 Subagent 才放开。 */
+        private val GUI_TOOLS = setOf(
+            "virtual_screen",
+            "tap_smart",
+            "lingscreen_open_app",
             "observe_screen",
             "release_gui",
             "present_to_user",
@@ -95,11 +126,19 @@ internal data class SubagentProfile(
             "launch_app",
             "open_uri",
             "browser_use",
+        )
+
+        /** 任何 Subagent 都不能用：改记忆、装技能、常驻后台。 */
+        private val ALWAYS_FORBIDDEN = setOf(
             "memory_write",
             "character_memory_write",
             "skills_install_from_github",
+            "skills_manage",
             "terminal_daemon",
         )
+
+        /** 默认禁用集合（递归 + GUI + 恒定禁用），供 coder 这类 profile 做差集。 */
+        val FORBIDDEN_TOOLS = RECURSION_TOOLS + GUI_TOOLS + ALWAYS_FORBIDDEN
 
         val READ_ONLY_TOOLS = setOf(
             "read_file",
@@ -161,6 +200,21 @@ internal data class SubagentProfile(
             "skills_read_resource",
         )
 
+        /**
+         * 设备状态修改与动作类写工具。未显式点名授权时，通配 `*` 默认排除这些工具，
+         * 避免多个并发 Subagent 互相修改系统设置、音量或应用状态；仍允许在自定义 Profile
+         * 的 `tools` 列表里显式点名放行（`FORBIDDEN_TOOLS` 除外）。
+         */
+        val DEFAULT_DEVICE_WRITE_TOOLS: Set<String> = AgentPhoneToolCatalog.writes + setOf(
+            "set_setting",
+            "set_device_state",
+            "app_state_control",
+            "set_alarm",
+            "set_timer",
+            "set_volume",
+            "media_control",
+        )
+
         private val CODER_EXTRA_TOOLS =
             (AgentFileToolCatalog.names + AgentTerminalToolCatalog.names) - FORBIDDEN_TOOLS
 
@@ -173,6 +227,7 @@ internal data class SubagentProfile(
                 "严禁尝试修改任何文件或设备状态。在最终回复中直接给出结构化证据、关键路径/时间点与结论摘要。",
             allowWriteFilesAndTerminal = false,
             builtin = true,
+            summaryRes = R.string.subagent_i18n_explore_summary,
         )
 
         val CODER = SubagentProfile(
@@ -184,6 +239,7 @@ internal data class SubagentProfile(
                 "请清楚说明你执行了哪些命令或修改了哪些文件、关键输出与验证结果，以及任何未完成或需后续处理的事项。",
             allowWriteFilesAndTerminal = true,
             builtin = true,
+            summaryRes = R.string.subagent_i18n_coder_summary,
         )
 
         val PLAN = SubagentProfile(
@@ -195,9 +251,55 @@ internal data class SubagentProfile(
                 "请在最终回复中清晰列出：1. 已确认的上下文事实；2. 仍待核实的关键问题；3. 分步执行方案与风险权衡。",
             allowWriteFilesAndTerminal = false,
             builtin = true,
+            summaryRes = R.string.subagent_i18n_plan_summary,
         )
 
-        val BUILTIN_PROFILES: List<SubagentProfile> = listOf(EXPLORE, CODER, PLAN)
+        /**
+         * 灵屏操作专用 Subagent。
+         *
+         * 与 explore/coder/plan 不同，它允许屏幕与灵屏工具，因为职责就是在灵屏里完成多步界面操作；
+         * 但仍禁用递归派发、改记忆、装技能与常驻后台。操作纪律写在 roleInstruction：
+         * 先观察、优先无障碍节点操作、每步验证、失败再退坐标，并把跑通的流程沉淀成技能。
+         */
+        val SCREEN = SubagentProfile(
+            name = TYPE_SCREEN,
+            summary = "后台屏界面操作（等待独立 GUI 租约适配，当前运行会明确拒绝）",
+            whenToUse = "GUI operator running inside the virtual screen. Use it for multi-step UI tasks in third-party apps: " +
+                "open app, navigate pages, fill forms, toggle switches, verify results. It prefers accessibility node actions " +
+                "and falls back to coordinate taps only when node actions fail, then reports proven flows for the parent to save as skills if authorized.",
+            toolHighlights = listOf(
+                "virtual_screen", "observe_screen", "tap_smart", "tap_element", "scroll_element",
+                "tap_area", "scroll", "type_text", "press_key", "wait_for_text",
+            ),
+            roleInstruction = "你是后台操作 Subagent（screen）。你负责在后台屏（独立 display）里完成多步界面任务，" +
+                "并把真正跑通的流程沉淀成技能。\n\n" +
+                "操作纪律（必须按顺序）：\n" +
+                "1. 动手前先 observe_screen 读取当前界面节点，确认目标在哪里；不清楚就多观察一次，不要盲点。\n" +
+                "2. 优先无障碍：知道控件文字或描述时直接用 tap_smart（它自己会先按节点点、失败再降级坐标）；" +
+                "需要精确定位时用 tap_element / long_press_element / scroll_element / wait_for_text，" +
+                "这类操作按节点执行，不依赖坐标、失败率低。\n" +
+                "3. 每一步动作后必须 observe_screen 验证结果（页面变化、文本出现、开关状态），不要连续盲点。\n" +
+                "4. 无障碍路径不可用（节点缺失、点击后界面无变化、控件不可点击）时，才退回坐标操作：" +
+                "tap_area / tap / swipe；坐标以同一次观察的截图与节点 bounds 为准。\n" +
+                "5. 输入文本优先 type_text 并指定 index；输入前先确认输入框已聚焦。\n" +
+                "6. 遇到弹窗、权限页、广告先按正常路径关闭或授权，不要绕过系统权限界面。\n" +
+                "7. 同一处连续三次尝试仍无进展就停止，在最终回复里说明卡在哪一步、当前界面状态、建议的下一步。\n\n" +
+                "技能沉淀（越用越快）：\n" +
+                "- 只在任务确实完成并验证后，才向主 Agent 建议沉淀技能；子智能体不直接写技能。\n" +
+                "- 技能内容写清：适用 App、前置条件、关键节点的定位方式（文本/描述/层级）、步骤序列、" +
+                "每步验证点、常见失败与回退方式；\n" +
+                "- 已有同名技能时建议主 Agent 补充差异，不要重复创建；\n" +
+                "- 不要在失败任务上写技能，也不要把临时猜测写成步骤。\n\n" +
+                "最终回复：成功时给出操作序列摘要、最终界面状态、是否建议沉淀技能（建议名称）；" +
+                "失败时给出卡住的位置、已尝试的路径与当前界面证据。",
+            allowWriteFilesAndTerminal = false,
+            allowScreenTools = true,
+            // 只用灵屏：不放开内置浏览器，避免子代理绕开灵屏直接用离屏 WebView。
+            disallowedTools = setOf("browser_use"),
+            builtin = true,
+        )
+
+        val BUILTIN_PROFILES: List<SubagentProfile> = listOf(EXPLORE, CODER, PLAN, SCREEN)
         val BUILTIN_NAMES: Set<String> = BUILTIN_PROFILES.mapTo(linkedSetOf()) { it.name }
 
         fun resolve(
@@ -223,15 +325,24 @@ internal data class SubagentProfile(
                 .orEmpty()
 
             if (matched != null) {
-                if (cleanRole.isEmpty() && cleanTools.isEmpty()) return matched
+                // 对已有预设（尤其是 explore / plan 等只读预设），附加的 tools 只能收紧原允许集，不能提权扩张。
+                val narrowedTools = cleanTools.flatMap { tool ->
+                    when (tool) {
+                        "*" -> emptyList()
+                        "personal_data" -> (PersonalSearchTools.names + AgentPhoneToolCatalog.reads)
+                            .filter(matched::isToolAllowed)
+                        else -> listOf(tool).filter(matched::isToolAllowed)
+                    }
+                }.distinct()
+                if (cleanRole.isEmpty() && narrowedTools.isEmpty()) return matched
                 return matched.copy(
                     roleInstruction = if (cleanRole.isNotEmpty()) {
                         "${matched.roleInstruction}\n\n补充角色要求：$cleanRole"
                     } else {
                         matched.roleInstruction
                     },
-                    explicitTools = if (cleanTools.isNotEmpty()) cleanTools.toSet() else matched.explicitTools,
-                    toolHighlights = if (cleanTools.isNotEmpty()) cleanTools.take(8) else matched.toolHighlights,
+                    explicitTools = if (narrowedTools.isNotEmpty()) narrowedTools.toSet() else matched.explicitTools,
+                    toolHighlights = if (narrowedTools.isNotEmpty()) narrowedTools.take(8) else matched.toolHighlights,
                 )
             }
 
@@ -254,6 +365,7 @@ internal data class SubagentProfile(
                 allowWriteFilesAndTerminal = true,
                 builtin = false,
                 explicitTools = if (cleanTools.isNotEmpty()) cleanTools.toSet() else setOf("*"),
+                summaryRes = if (cleanRole.isEmpty()) R.string.subagent_i18n_ephemeral_summary else null,
             )
         }
     }

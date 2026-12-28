@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.terminal
 
 import io.github.mangi.eta.core.AgentLogger
 import kotlin.concurrent.thread
+import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.SharedFolderMount
 
 /**
  * 控制台会话控制器：PTY 字节流原样透传，无状态行协议、无输出截断。
@@ -117,10 +119,7 @@ internal class ConsoleSessionController(
             // 落到环境默认工作目录；clear 清掉这条引导命令本身的回显。
             // 用户工具的安装器常把 PATH 写进 profile；控制台 shell 不是 login shell，这里显式补齐。
             val defaultCwd = if (environment.isLinux) "/workspace" else TerminalRuntime.workspace(identity)
-            val bootstrap = "mkdir -p ${shellQuote(defaultCwd)}; " +
-                "[ -f /etc/profile ] && . /etc/profile; " +
-                "[ -f \"\$HOME/.profile\" ] && . \"\$HOME/.profile\"; " +
-                "cd ${shellQuote(defaultCwd)} && clear\n"
+            val bootstrap = buildBootstrapCommand(defaultCwd)
             runCatching {
                 process.outputStream.write(PtyInputFrames.data(bootstrap.toByteArray(Charsets.UTF_8)))
                 process.outputStream.flush()
@@ -205,3 +204,14 @@ internal class ConsoleSessionController(
         lateinit var waiterThread: Thread
     }
 }
+
+internal fun buildBootstrapCommand(defaultCwd: String): String =
+    "mkdir -p ${shellQuote(defaultCwd)}; " +
+        "[ -f /etc/profile ] && . /etc/profile; " +
+        "[ -f \"\$HOME/.profile\" ] && . \"\$HOME/.profile\"; " +
+        "if [ -n \"\${BASH_VERSION:-}\" ]; then " +
+        "[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc; " +
+        "[ -f \"\$HOME/.bashrc\" ] && . \"\$HOME/.bashrc\"; " +
+        "case \"\$(HISTTIMEFORMAT= history 1 2>/dev/null)\" in *'/etc/profile'*'clear') " +
+        "history -d -1 2>/dev/null || history -d \$((HISTCMD-1)) 2>/dev/null;; esac; fi; " +
+        "cd ${shellQuote(defaultCwd)} && clear\n"

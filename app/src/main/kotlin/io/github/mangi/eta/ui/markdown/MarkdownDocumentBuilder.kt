@@ -29,6 +29,7 @@ internal class MarkdownDocumentBuilder(
         originalSource: String = renderedSource,
         links: LinkMap?,
         style: MarkdownInlineStyle,
+        isComplete: Boolean,
     ): MarkdownDocument {
         if (style != cacheStyle || links !== cacheLinks) {
             cache = emptyMap()
@@ -43,20 +44,54 @@ internal class MarkdownDocumentBuilder(
             mathCache = mathCache,
         )
         val nextCache = HashMap<Int, CachedBlock>()
-        val blocks = root.children.mapNotNull { node ->
-            val renderedSlice = renderedSource.substring(node.startOffset, node.endOffset)
-            val originalEnd = node.endOffset.coerceAtMost(originalSource.length)
-            val originalStart = node.startOffset.coerceAtMost(originalEnd)
-            val originalSlice = originalSource.substring(originalStart, originalEnd)
-            val reused = cache[node.startOffset]
-                ?.takeIf { it.renderedSource == renderedSlice && it.originalSource == originalSlice }
-                ?.block
-            val block = reused ?: converter.convert(node) ?: return@mapNotNull null
-            nextCache[node.startOffset] = CachedBlock(renderedSlice, originalSlice, block)
-            block
+        val blocks = buildList {
+            val nodes = root.children
+            var index = 0
+            while (index < nodes.size) {
+                val node = nodes[index]
+                // GFM can split one SVG at blank lines into HTML, indented code and paragraphs.
+                // Coalesce whole sibling nodes using the ORIGINAL source, never their rendered text.
+                if (isComplete && node.canStartBareSvg()) {
+                    val range = StandaloneSvgSource.rangeAt(originalSource, node.startOffset)
+                    if (range != null) {
+                        val end = range.last + 1
+                        var next = index + 1
+                        while (next < nodes.size && nodes[next].startOffset < end) next++
+                        val tail = nodes[next - 1].endOffset
+                        if (tail >= end && (end until tail).all { originalSource[it].isWhitespace() }) {
+                            val svg = originalSource.substring(range.first, end)
+                            add(MarkdownCode(
+                                offset = range.first,
+                                language = RichReplyCapabilities.svgFence,
+                                text = AnnotatedString(svg),
+                                sourceRuns = listOf(MarkdownSourceRun(range.first, end, 0, svg.length)),
+                                hasRealCloser = true,
+                            ))
+                            index = next
+                            continue
+                        }
+                    }
+                }
+                index++
+                val renderedSlice = renderedSource.substring(node.startOffset, node.endOffset)
+                val originalEnd = node.endOffset.coerceAtMost(originalSource.length)
+                val originalStart = node.startOffset.coerceAtMost(originalEnd)
+                val originalSlice = originalSource.substring(originalStart, originalEnd)
+                val reused = cache[node.startOffset]
+                    ?.takeIf { it.renderedSource == renderedSlice && it.originalSource == originalSlice }
+                    ?.block
+                val block = reused ?: converter.convert(node) ?: continue
+                nextCache[node.startOffset] = CachedBlock(renderedSlice, originalSlice, block)
+                add(block)
+            }
         }
         cache = nextCache
         return MarkdownDocument(blocks = blocks, revealKeys = blocks.revealKeys(), inlineStyle = style)
+    }
+
+    private fun ASTNode.canStartBareSvg(): Boolean = when (type) {
+        MarkdownElementTypes.HTML_BLOCK, MarkdownElementTypes.PARAGRAPH, MarkdownElementTypes.CODE_BLOCK -> true
+        else -> false
     }
 
     private class CachedBlock(
@@ -116,7 +151,7 @@ private class BlockConverter(
         return if (content.text.isEmpty()) {
             null
         } else {
-            MarkdownParagraph(node.startOffset, content.text, content.inlineMath)
+            MarkdownParagraph(node.startOffset, content.text, content.inlineMath, content.sourceRuns)
         }
     }
 
@@ -133,7 +168,7 @@ private class BlockConverter(
 
     private fun heading(node: ASTNode, level: Int, contentType: IElementType): MarkdownBlock {
         val content = inline(node.child(contentType)?.children.orEmpty())
-        return MarkdownHeading(node.startOffset, level, content.text, content.inlineMath)
+        return MarkdownHeading(node.startOffset, level, content.text, content.inlineMath, content.sourceRuns)
     }
 
     /**
@@ -141,31 +176,58 @@ private class BlockConverter(
      * WHITE_SPACE 节点，属于外层结构，拼接时跳过。
      */
     private fun codeFence(node: ASTNode): MarkdownBlock {
+        // 保留完整 info string：`markdown file=/path` 的文件卡片刻度要靠它；显示时再取首词。
         val language = node.child(MarkdownTokenTypes.FENCE_LANG)
-            ?.text()?.trim()?.substringBefore(' ')?.takeIf(String::isNotEmpty)
+            ?.text()?.trim()?.takeIf(String::isNotEmpty)
         val body = StringBuilder()
+        val runs = mutableListOf<MarkdownSourceRun>()
+        fun append(child: ASTNode, text: String) {
+            runs += MarkdownSourceRun(child.startOffset, child.endOffset, body.length,
+                body.length + text.length, child.endOffset - child.startOffset == text.length)
+            body.append(text)
+        }
         var inBody = false
         for (child in node.children) {
             when (child.type) {
                 MarkdownTokenTypes.CODE_FENCE_END -> break
-                MarkdownTokenTypes.EOL -> if (inBody) body.append('\n') else inBody = true
-                MarkdownTokenTypes.CODE_FENCE_CONTENT -> if (inBody) body.append(child.text())
+                MarkdownTokenTypes.EOL -> if (inBody) append(child, "\n") else inBody = true
+                MarkdownTokenTypes.CODE_FENCE_CONTENT -> if (inBody) append(child, child.text())
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        val text = body.toString()
+        // The streaming projection can append a synthetic closer beyond the original EOF.
+        val closer = node.child(MarkdownTokenTypes.CODE_FENCE_END)
+        val realCloser = closer != null && closer.startOffset < closer.endOffset && closer.endOffset <= originalSource.length
+        val chart = RichReplyCapabilities.readChart(language, realCloser, text)
+        return MarkdownCode(
+            node.startOffset, language, AnnotatedString(text), sourceRuns = runs, chart = chart,
+            hasRealCloser = realCloser,
+            form = if (realCloser && language == RichReplyCapabilities.formFence) parseMarkdownForm(text) else null,
+            taskPlan = if (realCloser && language == RichReplyCapabilities.taskFence) parseMarkdownTaskPlan(text) else null,
+            hasMermaidPreview = realCloser && language == RichReplyCapabilities.mermaidFence,
+        )
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {
+        val runs = mutableListOf<MarkdownSourceRun>()
         val body = buildString {
             node.children.forEach { child ->
-                when (child.type) {
-                    MarkdownTokenTypes.CODE_LINE -> append(child.text().removeIndent(4))
-                    MarkdownTokenTypes.EOL -> append('\n')
+                val raw = child.text()
+                val text = when (child.type) {
+                    MarkdownTokenTypes.CODE_LINE -> raw.removeIndent(4)
+                    MarkdownTokenTypes.EOL -> "\n"
+                    else -> return@forEach
+                }
+                if (text.isNotEmpty()) {
+                    val start = if (child.type == MarkdownTokenTypes.CODE_LINE) child.endOffset - text.length else child.startOffset
+                    runs += MarkdownSourceRun(start, child.endOffset, length, length + text.length,
+                        child.endOffset - start == text.length)
+                    append(text)
                 }
             }
         }.trimEnd('\n')
-        return MarkdownCode(node.startOffset, language = null, text = AnnotatedString(body))
+        return MarkdownCode(node.startOffset, language = null, text = AnnotatedString(body), sourceRuns = runs)
     }
 
     private fun alert(node: ASTNode): MarkdownBlock {
@@ -232,12 +294,15 @@ private class BlockConverter(
         .filter { it.type == GFMTokenTypes.CELL }
         .map { cell ->
             val content = inline(cell.children)
-            MarkdownTableCell(cell.startOffset, content.text, content.inlineMath)
+            MarkdownTableCell(cell.startOffset, content.text, content.inlineMath, content.sourceRuns)
         }
 
     private fun raw(node: ASTNode): MarkdownBlock? {
-        val text = node.text().trim()
-        return if (text.isEmpty()) null else MarkdownParagraph(node.startOffset, AnnotatedString(text))
+        val raw = node.text()
+        val text = raw.trim()
+        val start = node.startOffset + raw.indexOfFirst { !it.isWhitespace() }
+        return if (text.isEmpty()) null else MarkdownParagraph(node.startOffset, AnnotatedString(text),
+            sourceRuns = listOf(MarkdownSourceRun(start, start + text.length, 0, text.length)))
     }
 
     private fun inline(nodes: List<ASTNode>): MarkdownInlineContent = inlineContent(

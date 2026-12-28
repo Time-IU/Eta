@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,9 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
 import com.itos.coui.text.rememberCouiTextStyle
 import com.itos.coui.theme.CouiTheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal val LocalMatchMiuixSettingsTypography = staticCompositionLocalOf { false }
 
 val CouiIconDividerIndent: Dp =
     CouiPageDefaults.rowPadding + CouiPageDefaults.iconSize + CouiPageDefaults.iconSpacing
@@ -523,20 +527,25 @@ internal fun CouiPreferenceRow(
         enabled = enabled,
         contentPadding = contentPadding,
         title = {
-            Text(
+            BasicText(
                 text = title,
-                kind = CouiTextKind.ItemTitle,
-                color = resolvedTitleColor,
-                textAlign = TextAlign.Start,
+                style = rememberCouiTextStyle(CouiTextKind.ItemTitle).copy(
+                    fontSize = if (LocalMatchMiuixSettingsTypography.current) MiuixTheme.textStyles.headline1.fontSize
+                        else MiuixTheme.textStyles.body1.fontSize,
+                    color = resolvedTitleColor,
+                    textAlign = TextAlign.Start,
+                ),
             )
         },
         summary = summary?.takeIf { it.isNotEmpty() }?.let { text ->
             @Composable {
-                Text(
+                BasicText(
                     text = text,
-                    kind = CouiTextKind.ItemSummary,
-                    color = resolvedSummaryColor,
-                    textAlign = TextAlign.Start,
+                    style = rememberCouiTextStyle(CouiTextKind.ItemSummary).copy(
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = resolvedSummaryColor,
+                        textAlign = TextAlign.Start,
+                    ),
                 )
             }
         },

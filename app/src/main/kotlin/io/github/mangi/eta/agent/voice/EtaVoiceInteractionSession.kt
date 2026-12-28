@@ -43,12 +43,18 @@ internal class EtaVoiceInteractionSession(context: Context) : VoiceInteractionSe
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
         // 浮窗仍处于刚唤起的初始空闲态时合并重复唤醒，保留初次截取的底层界面上下文与截图。
-        if (EtaAssistantOverlayService.hasFreshVisibleEntry()) {
+        val wakeMode = wakeEntryMode(args?.getString(EXTRA_WAKE_MODE), args?.containsKey(EXTRA_WAKE_MODE) == true)
+        if (EtaAssistantOverlayService.hasFreshVisibleEntry(wakeMode = wakeMode)) {
             coalescedShow = true
             return
         }
         coalescedShow = false
         shown = false
+        if (wakeMode != null) {
+            EtaAssistantScreenContexts.release(screenContext?.id)
+            screenContext = null
+            return
+        }
         screenContext = EtaAssistantScreenContexts.begin(
             showFlags,
             args?.getParcelableArrayList(KEY_FOREGROUND_ACTIVITIES, ComponentName::class.java).orEmpty(),
@@ -57,9 +63,14 @@ internal class EtaVoiceInteractionSession(context: Context) : VoiceInteractionSe
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        val wakeMode = wakeEntryMode(args?.getString(EXTRA_WAKE_MODE), args?.containsKey(EXTRA_WAKE_MODE) == true)
+        if (!context.mayPresentWakeEntry(wakeMode)) {
+            hide()
+            return
+        }
         shown = true
         if (coalescedShow) return
-        EtaAssistantOverlayService.show(context, screenContext?.id)
+        EtaAssistantOverlayService.show(context, screenContext?.id, wakeMode)
     }
 
     override fun onHandleAssist(state: AssistState) {

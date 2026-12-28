@@ -1,10 +1,13 @@
 package io.github.mangi.eta.agent.model
 
-import io.github.mangi.eta.agent.runtime.AgentEvent
+import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
+import io.github.mangi.eta.agent.runtime.AgentMemoryWorkGate
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.core.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -12,6 +15,19 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
+import io.github.mangi.eta.agent.model.format.CitationFormatter
+import io.github.mangi.eta.agent.model.format.CitationSource
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelFailure
+import io.github.mangi.eta.agent.model.provider.AgentModelRetry
+import io.github.mangi.eta.agent.model.provider.AgentProviderClient
+import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
+import io.github.mangi.eta.agent.model.provider.AssistantStopReason
+import io.github.mangi.eta.agent.model.provider.ProviderEvent
+import io.github.mangi.eta.agent.model.provider.ProviderRequest
+import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
+import io.github.mangi.eta.agent.model.provider.ProviderResponse
 
 /**
  * 单次 Agent run 的纯编排循环。
@@ -30,6 +46,9 @@ internal class AgentLoop(
     private val traceFormatter: AgentTraceFormatter,
     private val onEvent: (AgentEvent) -> Unit,
     private val toolsForRound: (() -> JSONArray)? = null,
+    private val historyOmitted: Boolean = false,
+    /** 远端（MCP）工具名：它们的参数 schema 属于第三方服务器，循环只转发不预检。 */
+    private val remoteToolNames: Set<String> = emptySet(),
     private val modelRetry: AgentModelRetry = AgentModelRetry(),
     private val sessionId: String = java.util.UUID.randomUUID().toString(),
     private val transcript: JSONArray = JSONArray(),
@@ -38,8 +57,12 @@ internal class AgentLoop(
     private val onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
     private val onTranscript: (List<AgentModelClient.ConversationMessage>) -> Unit = {},
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
+    private val localToolProfile: LocalToolProfile = LocalToolProfile.FULL,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
+    private val memoryWorkGate: AgentMemoryWorkGate = AgentMemoryWorkGate(),
+    private val resultPreviews: AgentToolResultPreviews? = null,
+    private val previewRootAvailable: () -> Boolean = { false },
 ) {
     data class Result(
         val content: String,
@@ -53,15 +76,21 @@ internal class AgentLoop(
     )
 
     private var availableToolNames = emptySet<String>()
+    private var toolCallValidator = AgentToolCallValidator(localToolsOnly(tools))
     private val accumulatedReasoning = StringBuilder()
     private val thinkingBlockStartMs = mutableMapOf<Pair<Int, Int>, Long>()
     private val sensitiveToolCallIds = linkedSetOf<String>()
     private val toolBatchLock = Any()
     private var pendingToolImageMessage: JSONObject? = null
+    private var pendingToolResultImages = emptyMap<String, List<AgentModelClient.ModelImage>>()
     private val turnMetrics = TurnMetricsAccumulator()
+    private val fetchedWebSources = mutableListOf<CitationSource>()
+    private val searchedWebSources = mutableListOf<CitationSource>()
     private var precedingTools: JSONArray? = null
+    // All retry attempts and both compaction request paths share the same boundary.
+    private val memoryBoundProvider = AgentMemoryBoundProvider(provider, memoryWorkGate)
     private val context = AgentContextSession(
-        config, messages, systemCount, operationId, provider, runController,
+        config, messages, systemCount, operationId, memoryBoundProvider, runController,
         { sensitiveToolCallIds }, onEvent, onContextSnapshot, { transcript.length() },
         roleplay = roleplayContext != null,
         mainToolsProvider = { precedingTools ?: tools },
@@ -71,10 +100,45 @@ internal class AgentLoop(
     )
     private var supplementIndex = initialSupplementIndex
 
+    /**
+     * 每一轮定稿后的用量（每个 assistant 消息对应一轮请求）。
+     *
+     * 工具批次是这一轮响应之后才跑的，所以工具耗时只能在批次结束时再补发一次用量，
+     * 覆盖到同一轮的消息上；这样「模型用时 / 工具调用用时 / TTFT」是同一轮口径，
+     * 不会出现一个按条、一个按整轮累加的对不上。
+     */
+    private val usageByRound = HashMap<Int, AgentTokenUsage>()
+
+    /** 本次 run 的用量累计：面板按「整轮任务」展示，所以各项都要跨请求累加。 */
     fun contextSnapshot(): AgentContextSnapshot? = context.snapshot()
 
     private fun appendMessage(message: JSONObject) {
         messages.put(message)
+        transcript.put(message)
+    }
+
+    /**
+     * 运行中插话等持久消息必须落在瞬态工具观察截图（`_eta_observation`）之前，
+     * 避免下轮摘除尾部截图时改变该消息的前缀位置并击穿提示缓存断点。
+     */
+    private fun appendMessageBeforePendingObservation(message: JSONObject) {
+        val pending = pendingToolImageMessage
+        var inserted = false
+        if (pending != null) {
+            for (index in messages.length() - 1 downTo 0) {
+                if (messages.optJSONObject(index) === pending) {
+                    for (shift in messages.length() downTo index + 1) {
+                        messages.put(shift, messages.get(shift - 1))
+                    }
+                    messages.put(index, message)
+                    inserted = true
+                    break
+                }
+            }
+        }
+        if (!inserted) {
+            messages.put(message)
+        }
         transcript.put(message)
     }
 
@@ -87,6 +151,7 @@ internal class AgentLoop(
     }
 
     fun compactOnly(): Result {
+        memoryWorkGate.await(runController)
         context.compact(force = true)
         return Result("", "", emptySet())
     }
@@ -99,7 +164,7 @@ internal class AgentLoop(
         var round = 1
 
         while (true) {
-            runController.throwIfCancelled()
+            memoryWorkGate.await(runController)
             if (purpose.allowsTools) appendPendingSteeringMessage()
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
@@ -114,21 +179,30 @@ internal class AgentLoop(
             availableToolNames = (0 until roundTools.length()).mapNotNullTo(mutableSetOf()) { index ->
                 roundTools.optJSONObject(index)?.optJSONObject("function")?.optString("name")
             }
+            toolCallValidator = AgentToolCallValidator(localToolsOnly(roundTools))
             publishTranscript()
             if (purpose.allowsTools) context.compact()
+            val projectedMessages = resultPreviews?.project(messages) ?: messages
             val requestMessages = AssistantScreenContextProjection.project(
-                roleplayContext?.projectMessages(messages) ?: messages,
+                roleplayContext?.projectMessages(projectedMessages) ?: projectedMessages,
+            )
+            val guidedMessages = AgentHistoryGuidance.project(
+                requestMessages, roundTools, config, historyOmitted,
             )
             var roundInputTokens: Int? = null
             var roundUsage: AgentTokenUsage? = null
             var stepStartedAtMs = monotonicNowMs()
             var firstTokenAtMs: Long? = null
+            var lastTextBlockIndex: Int? = null
+            var lastTextBlockChars = 0
             val reasoningLengthBeforeRound = accumulatedReasoning.length
             val completedRound = try {
                 modelRetry.complete(
                     initialRound = round,
-                    request = ProviderRequest(config, requestMessages, roundTools, sessionId, purpose),
-                    provider = provider,
+                    initialRequest = ProviderRequest(
+                        config, guidedMessages, roundTools, sessionId, purpose, pendingToolResultImages, localToolProfile,
+                    ),
+                    provider = memoryBoundProvider,
                     controller = runController,
                     onEvent = { event ->
                         if (event is AgentEvent.RoundStarted) {
@@ -136,14 +210,25 @@ internal class AgentLoop(
                             roundUsage = null
                             stepStartedAtMs = monotonicNowMs()
                             firstTokenAtMs = null
+                            lastTextBlockIndex = null
+                            lastTextBlockChars = 0
                         }
-                        onEvent(event)
+                        if (event is AgentEvent.UsageReceived) {
+                            roundUsage = (roundUsage ?: AgentTokenUsage()).merge(event.usage)
+                        } else onEvent(event)
                     },
                     onProviderEvent = { attemptRound, providerEvent ->
                         if (!purpose.allowsTools && (providerEvent is ProviderEvent.HostedToolStarted ||
                                 providerEvent is ProviderEvent.SearchSuggestions ||
                                 providerEvent is ProviderEvent.BlockStart && providerEvent.kind == AssistantBlockKind.TOOL_CALL)) {
-                            throw AgentModelFailure("REPLY_REWRITE_TOOL_CALL", false, "改写回复时模型请求了工具，已停止；原回复未改变。")
+                            throw AgentModelFailure(
+                                "REPLY_REWRITE_TOOL_CALL",
+                                false,
+                                AppStrings.get(
+                                    R.string.loop_err_reply_rewrite_tool_call,
+                                    "改写回复时模型请求了工具，已停止；原回复未改变。",
+                                ),
+                            )
                         }
                         if (providerEvent is ProviderEvent.RequestStarted) {
                             stepStartedAtMs = monotonicNowMs()
@@ -156,7 +241,7 @@ internal class AgentLoop(
                             firstTokenAtMs = monotonicNowMs()
                         }
                         if (providerEvent is ProviderEvent.Usage) {
-                            roundUsage = providerEvent.usage
+                            roundUsage = (roundUsage ?: AgentTokenUsage()).merge(providerEvent.usage)
                             roundInputTokens = providerEvent.contextInputTokens ?: roundInputTokens
                         }
                         if (providerEvent is ProviderEvent.BlockStart &&
@@ -170,6 +255,21 @@ internal class AgentLoop(
                             thinkingBlockStartMs.putIfAbsent(attemptRound to providerEvent.index, monotonicNowMs())
                             accumulatedReasoning.append(providerEvent.delta)
                         }
+                        if (providerEvent is ProviderEvent.BlockDelta &&
+                            providerEvent.kind == AssistantBlockKind.TEXT
+                        ) {
+                            if (lastTextBlockIndex != providerEvent.index) {
+                                lastTextBlockIndex = providerEvent.index
+                                lastTextBlockChars = 0
+                            }
+                            lastTextBlockChars += providerEvent.delta.length
+                        }
+                        if (providerEvent is ProviderEvent.BlockEnd &&
+                            providerEvent.kind == AssistantBlockKind.TEXT
+                        ) {
+                            lastTextBlockIndex = providerEvent.index
+                            lastTextBlockChars = providerEvent.content.length
+                        }
                         if (providerEvent !is ProviderEvent.Usage) {
                             providerEvent.toAgentEvent(attemptRound)?.let(onEvent)
                         }
@@ -181,7 +281,7 @@ internal class AgentLoop(
                 }
             } finally {
                 // 同一回合的重试仍需原始观察；整个回合结束后才移除截图。
-                discardPendingToolImageMessage()
+                clearPendingToolImages()
             }
             val completedAtMs = monotonicNowMs()
             val stepLlmMs = (completedAtMs - stepStartedAtMs).coerceAtLeast(0L)
@@ -194,11 +294,29 @@ internal class AgentLoop(
             runController.throwIfCancelled()
             val assistantMessage = providerResponse.assistantMessage
             val toolCalls = AgentConversationCodec.parseToolCalls(assistantMessage)
+            // Before any validation/rejection or checkpoint publication, redact pager arguments from history.
+            for (call in toolCalls) if (AgentToolResultPreviews.referenceArguments(call) != null) {
+                sensitiveToolCallIds += call.id
+            }
             if (!purpose.allowsTools && toolCalls.isNotEmpty()) {
-                throw AgentModelFailure("REPLY_REWRITE_TOOL_CALL", false, "改写回复时模型请求了工具，已停止；原回复未改变。")
+                throw AgentModelFailure(
+                    "REPLY_REWRITE_TOOL_CALL",
+                    false,
+                    AppStrings.get(
+                        R.string.loop_err_reply_rewrite_tool_call,
+                        "改写回复时模型请求了工具，已停止；原回复未改变。",
+                    ),
+                )
             }
             if (purpose == ProviderRequestPurpose.REPLY_REWRITE && providerResponse.stopReason != AssistantStopReason.END_TURN) {
-                throw AgentModelFailure("REPLY_REWRITE_INCOMPLETE", false, "模型未返回完整的改写回复；原回复未改变。")
+                throw AgentModelFailure(
+                    "REPLY_REWRITE_INCOMPLETE",
+                    false,
+                    AppStrings.get(
+                        R.string.loop_err_reply_rewrite_incomplete,
+                        "模型未返回完整的改写回复；原回复未改变。",
+                    ),
+                )
             }
             val assistantReasoning = assistantMessage.optString("reasoning_content")
             if (
@@ -230,19 +348,43 @@ internal class AgentLoop(
                 stepPromptTokens = roundInputTokens,
             )
             if (!accumulatedUsage.isEmpty) {
+                synchronized(usageByRound) { usageByRound[round] = accumulatedUsage }
                 onEvent(AgentEvent.UsageReceived(round = round, usage = accumulatedUsage))
             }
 
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
+                publishToolDuration(round)
+                val previews = resultPreviews?.takeIf { "read_file" in availableToolNames }
+                val rootAvailable = previews != null && previewRootAvailable()
                 outcomes.forEach { outcome ->
-                    appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
+                    collectLocalWebSources(outcome)
+                    val original = AgentConversationCodec.toolResultMessage(outcome.call, outcome.result)
+                    appendMessage(original)
+                    previews?.capture(original, outcome.call, outcome.result, rootAvailable)
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
                 publishTranscript()
                 round += 1
                 continue
+            }
+
+            if (lastTextBlockIndex != null && (fetchedWebSources.isNotEmpty() || searchedWebSources.isNotEmpty())) {
+                val localSources = CitationFormatter.merge(fetchedWebSources, searchedWebSources)
+                if (localSources.isNotEmpty()) {
+                    onEvent(
+                        AgentEvent.AssistantBlockEnd(
+                            round = round,
+                            kind = AgentEvent.AssistantBlockKind.TEXT,
+                            index = lastTextBlockIndex!!,
+                            contentChars = lastTextBlockChars,
+                            sources = localSources,
+                        ),
+                    )
+                }
+                fetchedWebSources.clear()
+                searchedWebSources.clear()
             }
 
             publishTranscript()
@@ -256,11 +398,28 @@ internal class AgentLoop(
             val content = assistantMessage.optString("content").trim()
             if (content.isBlank() || content == "null") {
                 val finishReason = assistantMessage.optString("finish_reason")
-                error("模型接口第 $round 轮返回为空${finishReason.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()}")
+                val message = if (finishReason.isNotBlank()) {
+                    AppStrings.get(
+                        R.string.loop_err_empty_response_reason,
+                        "模型接口第 %1\$d 轮返回为空：%2\$s",
+                        round,
+                        finishReason,
+                    )
+                } else {
+                    AppStrings.get(
+                        R.string.loop_err_empty_response,
+                        "模型接口第 %1\$d 轮返回为空",
+                        round,
+                    )
+                }
+                error(message)
             }
 
             publishTranscript()
-            if (purpose.allowsTools) context.compact(final = true)
+            if (purpose.allowsTools) {
+                memoryWorkGate.await(runController)
+                context.compact(final = true)
+            }
             onEvent(AgentEvent.RunFinished(round = round, contentChars = content.length))
             return Result(
                 content = content,
@@ -284,10 +443,17 @@ internal class AgentLoop(
         throw AgentModelFailure(
             "MODEL_CONTENT_FILTER",
             false,
-            buildString {
-                append("模型服务商拦截了本次回复，未完成的内容已丢弃。")
-                explanation?.let { append("服务商说明：").append(it) }
-                append("请修改或删除触发拦截的请求后重试，或换用其他模型。")
+            if (explanation != null) {
+                AppStrings.get(
+                    R.string.loop_err_content_filter_detail,
+                    "模型服务商拦截了本次回复，未完成的内容已丢弃。服务商说明：%1\$s请修改或删除触发拦截的请求后重试，或换用其他模型。",
+                    explanation,
+                )
+            } else {
+                AppStrings.get(
+                    R.string.loop_err_content_filter,
+                    "模型服务商拦截了本次回复，未完成的内容已丢弃。请修改或删除触发拦截的请求后重试，或换用其他模型。",
+                )
             },
         )
     }
@@ -299,25 +465,63 @@ internal class AgentLoop(
         if (content.isNotBlank() && content != "null") return
         throw when (response.stopReason) {
             AssistantStopReason.OUTPUT_LIMIT ->
-                AgentModelFailure("MODEL_OUTPUT_LIMIT", false, "模型输出额度已耗尽但未生成正文，请检查输出上限或降低思考强度。")
-            else -> AgentModelFailure("MODEL_EMPTY_RESPONSE", false, "模型未返回正文或工具调用，请检查服务商状态。")
+                AgentModelFailure(
+                    "MODEL_OUTPUT_LIMIT",
+                    false,
+                    AppStrings.get(
+                        R.string.loop_err_output_limit,
+                        "模型输出额度已耗尽但未生成正文，请检查输出上限或降低思考强度。",
+                    ),
+                )
+            else -> AgentModelFailure(
+                "MODEL_EMPTY_RESPONSE",
+                false,
+                AppStrings.get(
+                    R.string.loop_err_empty_model_response,
+                    "模型未返回正文或工具调用，请检查服务商状态。",
+                ),
+            )
         }
     }
 
     private fun appendPendingSteeringMessage(): Boolean {
         val supplement = runController.pollSteeringMessage() ?: return false
-        appendMessage(steeringMessage(supplement))
+        appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
         turnMetrics.reset()
+        fetchedWebSources.clear()
+        searchedWebSources.clear()
         return true
     }
 
     private fun appendPendingSteeringOrSeal(): Boolean {
         val supplement = runController.pollSteeringOrSeal() ?: return false
-        appendMessage(steeringMessage(supplement))
+        appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
         turnMetrics.reset()
+        fetchedWebSources.clear()
+        searchedWebSources.clear()
         return true
+    }
+
+    private fun collectLocalWebSources(outcome: ToolOutcome) {
+        val name = outcome.call.name
+        if (name != "fetch_url" && name != "web_search") return
+        val payload = runCatching { JSONObject(outcome.result.content) }.getOrNull() ?: return
+        if (!payload.optBoolean("ok", false)) return
+        if (name == "fetch_url") {
+            val url = payload.optString("final_url").ifBlank { payload.optString("requested_url") }
+            val title = if (payload.isNull("title")) "" else payload.optString("title")
+            if (url.isNotBlank()) fetchedWebSources += CitationSource(url = url, title = title)
+            return
+        }
+        val results = payload.optJSONArray("results") ?: return
+        for (index in 0 until results.length()) {
+            val item = results.optJSONObject(index) ?: continue
+            val url = item.optString("url")
+            val title = if (item.isNull("title")) "" else item.optString("title")
+            if (url.isNotBlank()) searchedWebSources += CitationSource(url = url, title = title)
+        }
     }
 
     private fun steeringPrompt(supplement: String): String =
@@ -380,6 +584,20 @@ internal class AgentLoop(
         calls: List<AgentModelClient.ToolCall>,
     ): List<ToolOutcome> {
         runController.throwIfCancelled()
+        val errors = calls.map(toolCallValidator::validate)
+        if (errors.any { it != null }) {
+            val valid = calls.filterIndexed { index, _ -> errors[index] == null }
+            val validResults = when (valid.size) {
+                0 -> emptyList()
+                1 -> listOf(executeTool(round, valid.single()))
+                else -> executeParallelSubagents(round, valid)
+            }.iterator()
+            return calls.mapIndexed { index, call ->
+                val error = errors[index]
+                if (error == null) validResults.next()
+                else rejectedToolOutcome(round, call, "INVALID_TOOL_ARGUMENTS", error)
+            }
+        }
         calls.forEach { toolCall ->
             synchronized(toolBatchLock) {
                 onEvent(
@@ -399,7 +617,7 @@ internal class AgentLoop(
                     async {
                         val toolStartMs = monotonicNowMs()
                         val result = try {
-                            toolExecutor.execute(toolCall)
+                            executeMemoryBoundTool(toolCall)
                         } catch (throwable: Exception) {
                             if (runController.isCancelled) {
                                 AgentModelClient.ToolResult(
@@ -438,11 +656,39 @@ internal class AgentLoop(
         return outcomes
     }
 
+    /** 过滤掉远端工具后的本地工具清单，用于参数预检；远端工具交给服务器自己判。 */
+    private fun localToolsOnly(tools: JSONArray): JSONArray {
+        if (remoteToolNames.isEmpty()) return tools
+        val local = JSONArray()
+        for (index in 0 until tools.length()) {
+            val entry = tools.optJSONObject(index) ?: continue
+            val name = entry.optJSONObject("function")?.optString("name").orEmpty()
+            if (name.isBlank() || name !in remoteToolNames) local.put(entry)
+        }
+        return local
+    }
+
+    private fun executeMemoryBoundTool(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+        val boundary = AgentMemoryWorkGate.boundaryForTool(call.name)
+        while (true) {
+            memoryWorkGate.await(runController, boundary)
+            if (call.name !in setOf("terminal", "terminal_job", "terminal_daemon", "write_file", "edit_file")) {
+                return toolExecutor.execute(call)
+            }
+            // Memory may drop while queued for the tool mutex. Recheck without waiting inside
+            // that mutex; null releases it before the next cancellable memory wait.
+            val result = AgentToolGate.withGate(call.name) {
+                if (memoryWorkGate.isBlocked(boundary)) null else toolExecutor.execute(call)
+            }
+            if (result != null) return result
+        }
+    }
+
     private fun executeTool(
         round: Int,
         toolCall: AgentModelClient.ToolCall,
     ): ToolOutcome {
-        runController.throwIfCancelled()
+        memoryWorkGate.await(runController, AgentMemoryWorkGate.boundaryForTool(toolCall.name))
         if (toolCall.name !in availableToolNames) {
             return rejectedToolOutcome(
                 round = round,
@@ -452,6 +698,18 @@ internal class AgentLoop(
             )
         }
         val roundCall = if (toolCall.round == round) toolCall else toolCall.copy(round = round)
+        // 远端（MCP）工具的参数 schema 属于第三方服务器：这里只转发，不拿本地副本做预检。
+        if (toolCall.name !in remoteToolNames) {
+            toolCallValidator.validate(roundCall)?.let { validationError ->
+                return rejectedToolOutcome(
+                    round = round,
+                    toolCall = roundCall,
+                    code = "INVALID_TOOL_ARGUMENTS",
+                    message = validationError,
+                )
+            }
+        }
+
         onEvent(
             AgentEvent.ToolStarted(
                 round = round,
@@ -464,7 +722,7 @@ internal class AgentLoop(
 
         val toolStartMs = monotonicNowMs()
         val result = try {
-            toolExecutor.execute(roundCall)
+            executeMemoryBoundTool(roundCall)
         } catch (throwable: Exception) {
             runController.throwIfCancelled()
             AgentModelClient.ToolResult(
@@ -542,16 +800,15 @@ internal class AgentLoop(
         }
 
         // 工具截图是瞬时观察，不是会话资产。下一次思考消费后立即删除。
-        discardPendingToolImageMessage()
-        val images = imageOutcomes.flatMap { outcome -> outcome.result.images }
-        val toolNames = imageOutcomes
-            .map { outcome -> outcome.call.name }
-            .distinct()
-            .joinToString(", ")
-        pendingToolImageMessage = AgentConversationCodec.userMessage(
-            text = "Latest observation image(s) returned by tool(s): $toolNames.",
-            images = images,
-        ).put("_eta_observation", true).also(messages::put)
+        if (provider.capabilities.toolResultImages) {
+            pendingToolResultImages = imageOutcomes.associate { it.call.id to it.result.images }
+        } else {
+            val toolNames = imageOutcomes.map { it.call.name }.distinct().joinToString(", ")
+            pendingToolImageMessage = AgentConversationCodec.userMessage(
+                text = "Latest observation image(s) returned by tool(s): $toolNames.",
+                images = imageOutcomes.flatMap { it.result.images },
+            ).put("_eta_observation", true).also(messages::put)
+        }
 
         imageOutcomes.forEach { outcome ->
             onEvent(
@@ -565,7 +822,8 @@ internal class AgentLoop(
         }
     }
 
-    private fun discardPendingToolImageMessage() {
+    private fun clearPendingToolImages() {
+        pendingToolResultImages = emptyMap()
         val pending = pendingToolImageMessage ?: return
         pendingToolImageMessage = null
         for (index in messages.length() - 1 downTo 0) {
@@ -574,6 +832,36 @@ internal class AgentLoop(
                 return
             }
         }
+    }
+
+    /**
+     * 工具批次跑完后，把累计工具耗时补回这一轮的用量上。
+     *
+     * 定稿用量是在响应结束时发的，那时工具还没跑；不补这一次，面板上的「工具调用用时」
+     * 要么没有，要么停在上一轮的数值。
+     */
+    private fun publishToolDuration(round: Int) {
+        val total = turnMetrics.toolTimeMs()
+        val base = synchronized(usageByRound) { usageByRound[round] } ?: return
+        val updated = base.copy(toolMs = total, toolDurationMs = total)
+        synchronized(usageByRound) { usageByRound[round] = updated }
+        onEvent(AgentEvent.UsageReceived(round, updated))
+    }
+
+    /**
+     * 给一次响应的用量补上「上下文构成」估算。
+     *
+     * 只有拿到服务端用量时才做（否则面板没有实测总量可对照）；
+     * 工具目录用 run 开始时发布的那份，避免每轮重建 190KB 的 MCP schema。
+     */
+    private fun AgentTokenUsage.withContextComposition(): AgentTokenUsage {
+        val estimate = AgentContextComposition.estimate(messages, systemCount, tools)
+        if (estimate.isEmpty) return this
+        return copy(
+            systemPromptTokens = estimate.systemPromptTokens,
+            toolDefinitionTokens = estimate.toolDefinitionTokens,
+            conversationTokens = estimate.conversationTokens,
+        )
     }
 
     private fun ProviderEvent.toAgentEvent(round: Int): AgentEvent? =
@@ -609,8 +897,9 @@ internal class AgentLoop(
                 } else {
                     null
                 },
+                sources = sources,
             )
-            is ProviderEvent.Usage -> AgentEvent.UsageReceived(round = round, usage = usage)
+            is ProviderEvent.Usage -> AgentEvent.UsageReceived(round = round, usage = usage.withContextComposition())
             is ProviderEvent.HostedToolStarted -> AgentEvent.HostedToolStarted(
                 round = round,
                 toolCallId = id,
@@ -622,7 +911,9 @@ internal class AgentLoop(
                 name = name,
                 success = success,
             )
-            is ProviderEvent.SearchSuggestions -> AgentEvent.SearchSuggestions(round, index, html)
+            is ProviderEvent.SearchSuggestions -> if (config.supportsSearchSuggestions) {
+                AgentEvent.SearchSuggestions(round, index, html)
+            } else null
             is ProviderEvent.Completed -> null
         }
 
@@ -691,6 +982,13 @@ internal class AgentLoop(
             stepUsage?.cachedTokens?.let { cachedTokens = (cachedTokens ?: 0) + it }
             stepUsage?.cacheWriteTokens?.let { cacheWriteTokens = (cacheWriteTokens ?: 0) + it }
             return AgentTokenUsage(
+                requestDurationMs = llmMs.takeIf { stepCount > 0 },
+                firstTokenMs = ttftMs.takeIf { ttftSteps > 0 },
+                toolDurationMs = toolMs.takeIf { it > 0L },
+                requestCount = stepCount.takeIf { it > 0 },
+                systemPromptTokens = stepUsage?.systemPromptTokens,
+                toolDefinitionTokens = stepUsage?.toolDefinitionTokens,
+                conversationTokens = stepUsage?.conversationTokens,
                 contextTokens = contextTokens,
                 inputTokens = inputTokens,
                 outputTokens = outputTokens,
@@ -708,6 +1006,10 @@ internal class AgentLoop(
             )
         }
 
+        @Synchronized
+        fun toolTimeMs(): Long = toolMs
+
+        @Synchronized
         fun recordToolMs(elapsedMs: Long) {
             toolMs += elapsedMs.coerceAtLeast(0L)
         }

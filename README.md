@@ -157,7 +157,7 @@ Copyright © 2026 [蛮吉 (Mangi-11)](https://github.com/Mangi-11)
 
 以下数字与验证结果仅适用于此前的非官方 COUI 统一版预览，不适用于当前合并。该预览保留现有功能与外观，将APK从59.7MB缩至28.1MB（约52.9%），并减少流式Markdown的重复完整解析。这里的Release是构建类型，发布仍为测试版。
 
-[构建](BUILD.md) · [第三方来源](THIRD_PARTY.md)
+[重点更新／验证边界](docs/publication-perf-compact/release-notes.md) · [构建](BUILD.md) · [第三方来源](THIRD_PARTY.md)
 
 - 保留COUI多级页面、弹层、液态玻璃输入栏、MIUIX与已有配置。
 - 采用R8代码优化／资源裁剪，不删语音引擎或功能；同步IO锁验证修复只限制三个类的优化。

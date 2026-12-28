@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_icon_title">桌面图标</string>
+    <string name="launcher_icon_hint">预览为完整原稿。桌面可能会裁切图标，刷新也可能有延迟。</string>
+    <string name="launcher_icon_failed">无法更换桌面图标。</string>
+</resources>

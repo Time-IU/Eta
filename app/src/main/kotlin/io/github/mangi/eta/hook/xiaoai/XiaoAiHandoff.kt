@@ -1,7 +1,7 @@
 package io.github.mangi.eta.hook.xiaoai
 
-import io.github.mangi.eta.agent.runtime.AgentExternalArchivePayload
-import io.github.mangi.eta.agent.runtime.AgentRuntimeWire
+import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
+import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import org.json.JSONObject
 
 internal object XiaoAiHandoff {

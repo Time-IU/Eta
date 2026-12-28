@@ -1,0 +1,14 @@
+<resources>
+    <string name="appearance_start_new_chat">New chat on cold start</string>
+    <string name="appearance_start_new_chat_summary">Open a blank chat when launching from the app icon. Existing chats are kept.</string>
+    <string name="appearance_home_glass">Home Liquid Glass</string>
+    <string name="appearance_home_glass_summary">Chat input and supported dialogs. Requires blur and hardware acceleration.</string>
+    <string name="appearance_title_glass">Home title glass</string>
+    <string name="appearance_title_glass_summary">Home title only. Requires blur and hardware acceleration.</string>
+    <string name="settings_search_appearance">Theme · Title glass · Home Liquid Glass · Cold start</string>
+    <string name="settings_search_diagnostics">Diagnostics center · Crash logs</string>
+    <string name="prompt_field_too_long">Limit: %1$d characters per field. Original text kept.</string>
+    <string name="prompt_over_limit_title">Prompt field too long</string>
+    <string name="prompt_over_limit_hint">Each field supports up to %1$d characters.</string>
+    <string name="prompt_import_error">Cannot import preset. Check the format, 512 KB package limit and 20,000-character field limit.</string>
+</resources>

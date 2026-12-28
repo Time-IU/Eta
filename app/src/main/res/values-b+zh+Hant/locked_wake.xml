@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="locked_wake_error">錯誤</string>
+    <string name="locked_wake_starting">準備中</string>
+    <string name="locked_wake_listening">聆聽中</string>
+    <string name="locked_wake_recognizing">辨識中</string>
+    <string name="locked_wake_ready">解鎖繼續</string>
+    <string name="locked_wake_local_only">鎖定畫面辨識需要啟用本機語音辨識。</string>
+    <string name="locked_wake_no_result">未取得語音辨識結果，請關閉後重試。</string>
+    <string name="locked_wake_overlay_missing">請解鎖後在設定中允許顯示懸浮視窗。</string>
+    <string name="locked_wake_unlocking">解鎖中</string>
+    <string name="locked_wake_continue">解鎖繼續</string>
+    <string name="locked_wake_thinking">思考中</string>
+    <string name="locked_wake_answered">已回答</string>
+    <string name="locked_wake_unavailable">暫時無法回答，可解鎖繼續。</string>
+</resources>

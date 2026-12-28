@@ -6,6 +6,7 @@ import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
+import io.github.mangi.eta.data.provider.isLocalEndpoint
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -14,7 +15,25 @@ internal data class AgentModelPickerUiState(
     val providerGroups: List<AgentModelProviderGroupUi> = emptyList(),
     val selectedModel: AgentModelOptionUi? = null,
     val isChanging: Boolean = false,
-)
+    /**
+     * 是否已经真正投影过一次（providers 从数据库读出来的结果）。
+     *
+     * 初值是空 state，冷启动时 provider 表还没读出来，此时「没有模型」和「还没加载完」
+     * 长得一模一样。不加这个标志，首帧会闪一条「还没有可用的模型」，DB 慢时能闪一秒。
+     */
+    val loaded: Boolean = false,
+) {
+    /**
+     * 当前能不能真的把消息发出去。
+     *
+     * [selectedModel] 只说明「选了一个模型」，不保证它背后的 provider 填了 Key——
+     * 投影时 selectedModel 会在所有 enabled provider 里按 id 兜底查找；
+     * 只有 [providerGroups] 过滤掉了「Key 为空 / 未授权」的 provider。
+     * 两者同时成立才算可用，缺一都会在发送时失败。
+     */
+    val hasUsableModel: Boolean
+        get() = loaded && selectedModel != null && providerGroups.any { group -> group.models.any { it.id == selectedModel.id } }
+}
 
 @Immutable
 internal data class AgentModelProviderGroupUi(
@@ -91,9 +110,28 @@ internal data class AgentContextUsageUi(
     val contextTokens: Int?,
     val contextWindow: Int?,
     val sessionStats: SessionStatsSummaryUi = SessionStatsSummaryUi(),
+    /** 最近一次响应的平均输出速度（tok/s）；没有数据时为 null。 */
+    val averageTokensPerSecond: Double? = null,
+    /** 最近可用的非空回答用量记录，可为运行内多请求累计；独立于上下文快照及压缩边界。 */
+    val latestUsage: TokenUsageUi? = null,
+    /** 上下文构成估算：系统提示词 / 工具定义 / 对话消息（元信息不是实测值）。 */
+    val systemPromptTokens: Int? = null,
+    val toolDefinitionTokens: Int? = null,
+    val conversationTokens: Int? = null,
 ) {
     val progress: Float?
         get() = contextUsageProgress(contextTokens, contextWindow)
+
+    /** 头部显示的整数百分比；没有上下文窗口或用量时为 null。 */
+    val usedPercent: Int?
+        get() = progress?.let { kotlin.math.round(it * 100.0).toInt() }
+
+    /** 三段构成合计；任一为空按 0 计，全空时为 null（面板不画分段条）。 */
+    val compositionTotal: Int?
+        get() {
+            val parts = listOfNotNull(systemPromptTokens, toolDefinitionTokens, conversationTokens)
+            return if (parts.isEmpty()) null else parts.sum()
+        }
 }
 
 internal object AgentModelPickerProjector {
@@ -101,11 +139,17 @@ internal object AgentModelPickerProjector {
         providers: List<ProviderSetting>,
         selectedProviderId: String?,
         selectedModelId: String?,
+        /** 借用厂商助手（小布）是否参与模型列表；由设置里的开关决定。 */
+        borrowVendorEnabled: Boolean = false,
     ): AgentModelPickerUiState {
         val enabledProviders = providers
             .asSequence()
             .filter(ProviderSetting::isEnabled)
-            .filter { it.authMode == ProviderAuthModes.API_KEY || ProviderAuthModes.isOAuth(it.authMode) }
+            .filter {
+                it.authMode == ProviderAuthModes.API_KEY ||
+                    ProviderAuthModes.isOAuth(it.authMode) ||
+                    (borrowVendorEnabled && ProviderAuthModes.isBorrowedVendor(it.authMode))
+            }
             .sortedBy(ProviderSetting::sortOrder)
             .toList()
         val selectedProvider = enabledProviders.firstOrNull { it.id == selectedProviderId }
@@ -123,8 +167,11 @@ internal object AgentModelPickerProjector {
         val groups = enabledProviders
             .asSequence()
             .filter {
+                // 本地/局域网服务不校验 Key，也必须进面板；否则「本地地址代理」永远选不到。
                 ProviderAuthModes.isOAuth(it.authMode) ||
-                    (it.authMode == ProviderAuthModes.API_KEY && it.apiKey.isNotBlank())
+                    ProviderAuthModes.isBorrowedVendor(it.authMode) ||
+                    (it.authMode == ProviderAuthModes.API_KEY &&
+                        (it.apiKey.isNotBlank() || it.baseUrl.isLocalEndpoint()))
             }
             .mapNotNull { provider ->
                 val sourceType = ProviderSourceRegistry.resolve(provider)
@@ -147,6 +194,7 @@ internal object AgentModelPickerProjector {
         return AgentModelPickerUiState(
             providerGroups = groups,
             selectedModel = selectedModel,
+            loaded = true,
         )
     }
 
@@ -177,62 +225,93 @@ internal fun AgentModelPickerUiState.filterGroups(query: String): List<AgentMode
     }
 }
 
+internal data class SessionStatsPrefixState(
+    val summary: SessionStatsSummaryUi = SessionStatsSummaryUi(),
+    val diagnosticsCursor: CacheUsageDiagnostics.Cursor = CacheUsageDiagnostics.Cursor(),
+    val latestUsage: TokenUsageUi? = null,
+    val contextSnapshot: TokenUsageUi? = null,
+    val usageMessageId: String? = null,
+)
+
 internal fun latestContextUsage(
     messages: List<AgentChatMessageUi>,
     selectedModel: AgentModelOptionUi?,
+    prefix: SessionStatsPrefixState = SessionStatsPrefixState(),
 ): AgentContextUsageUi {
-    val sessionStats = deriveSessionStatsSummary(messages)
-    for (message in messages.asReversed()) {
-        when (message) {
-            is AgentMessageUi -> message.usage?.contextTokens?.let {
-                return AgentContextUsageUi(it, selectedModel?.contextWindow, sessionStats)
-            }
-            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-                return AgentContextUsageUi(null, selectedModel?.contextWindow, sessionStats)
-            }
-            else -> Unit
-        }
-    }
-    return AgentContextUsageUi(null, selectedModel?.contextWindow, sessionStats)
+    val stats = advanceSessionStats(prefix, messages)
+    val context = stats.contextSnapshot
+    return AgentContextUsageUi(
+        contextTokens = context?.contextTokens,
+        contextWindow = selectedModel?.contextWindow,
+        sessionStats = stats.summary,
+        latestUsage = stats.latestUsage,
+        systemPromptTokens = context?.systemPromptTokens,
+        toolDefinitionTokens = context?.toolDefinitionTokens,
+        conversationTokens = context?.conversationTokens,
+    )
 }
 
-internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): SessionStatsSummaryUi {
-    var turns = 0
-    var steps = 0
-    var llmMs = 0L
-    var toolMs = 0L
-    var ttftMs = 0L
-    var ttftSteps = 0
-    var decodeMs = 0L
-    var decodeTokens = 0
-    var promptTokens = 0
-    var uncachedInputTokens = 0
-    var cacheWriteTokens = 0
-    var hasCacheWriteTokens = false
-    var cachedTokens = 0
-    var outputTokens = 0
-    var reasoningTokens = 0
-    var compactionCount = 0
-    var compactionPromptTokens = 0
-    var compactionUncachedTokens = 0
-    var compactionCacheWriteTokens = 0
-    var compactionCachedTokens = 0
-    var compactionOutputTokens = 0
-    var lastCompactionPromptTokens: Int? = null
-    var lastCompactionCachedTokens: Int? = null
-    var lastCompactionCacheWriteTokens: Int? = null
-    var lastCompactionOutputTokens: Int? = null
-    var lastCompactionArchiveId = ""
-    var subagentCount = 0
-    var subagentPromptTokens = 0
-    var subagentCachedTokens = 0
-    var subagentOutputTokens = 0
-    var hasTokenUsage = false
+internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): SessionStatsSummaryUi =
+    advanceSessionStats(SessionStatsPrefixState(), messages).summary
+
+internal fun advanceSessionStats(
+    prefix: SessionStatsPrefixState,
+    messages: List<AgentChatMessageUi>,
+): SessionStatsPrefixState {
+    var usageMessageId = prefix.usageMessageId
+    var latestUsage = prefix.latestUsage
+    var contextSnapshot = prefix.contextSnapshot
+    var turns = prefix.summary.turns
+    var steps = prefix.summary.steps
+    var llmMs = prefix.summary.llmMs
+    var toolMs = prefix.summary.toolMs
+    var ttftMs = prefix.summary.ttftMs
+    var ttftSteps = prefix.summary.ttftSteps
+    var decodeMs = prefix.summary.decodeMs
+    var decodeTokens = prefix.summary.decodeTokens
+    var promptTokens = prefix.summary.promptTokens
+    var uncachedInputTokens = prefix.summary.uncachedInputTokens
+    var cacheWriteTokens = prefix.summary.cacheWriteTokens
+    var hasCacheWriteTokens = prefix.summary.hasCacheWriteTokens
+    var cachedTokens = prefix.summary.cachedTokens
+    var outputTokens = prefix.summary.outputTokens
+    var reasoningTokens = prefix.summary.reasoningTokens
+    var compactionCount = prefix.summary.compactionCount
+    var compactionPromptTokens = prefix.summary.compactionPromptTokens
+    var compactionUncachedTokens = prefix.summary.compactionUncachedTokens
+    var compactionCacheWriteTokens = prefix.summary.compactionCacheWriteTokens
+    var compactionCachedTokens = prefix.summary.compactionCachedTokens
+    var compactionOutputTokens = prefix.summary.compactionOutputTokens
+    var lastCompactionPromptTokens = prefix.summary.lastCompactionPromptTokens
+    var lastCompactionCachedTokens = prefix.summary.lastCompactionCachedTokens
+    var lastCompactionCacheWriteTokens = prefix.summary.lastCompactionCacheWriteTokens
+    var lastCompactionOutputTokens = prefix.summary.lastCompactionOutputTokens
+    var lastCompactionArchiveId = prefix.summary.lastCompactionArchiveId
+    var subagentCount = prefix.summary.subagentCount
+    var subagentPromptTokens = prefix.summary.subagentPromptTokens
+    var subagentCachedTokens = prefix.summary.subagentCachedTokens
+    var subagentOutputTokens = prefix.summary.subagentOutputTokens
+    var hasTokenUsage = prefix.summary.hasTokenUsage
 
     messages.forEach { message ->
         when (message) {
+            is UserMessageUi -> {
+                val run = message.id.removePrefix("user-").substringBeforeLast("-supplement-", "")
+                val sameRun = run.isNotEmpty() && message.id.startsWith("user-") &&
+                    message.id.substringAfterLast("-supplement-").toIntOrNull() != null &&
+                    (usageMessageId == "assistant-$run" || usageMessageId?.startsWith("assistant-$run-") == true)
+                if (!sameRun) {
+                    latestUsage = null
+                    usageMessageId = null
+                }
+            }
             is AgentMessageUi -> {
                 val usage = message.usage ?: return@forEach
+                if (!usage.isEmpty) {
+                    latestUsage = usage
+                    usageMessageId = message.id
+                }
+                if (usage.contextTokens != null) contextSnapshot = usage
                 val turnSteps = (usage.stepCount ?: 1).coerceAtLeast(1)
                 turns += 1
                 steps += turnSteps
@@ -268,6 +347,7 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
                 }
             }
             is SystemNoticeMessageUi -> {
+                if (message.code == SystemNoticeCode.ContextCompaction) contextSnapshot = null
                 if (message.code == SystemNoticeCode.ContextCompaction && !message.running) {
                     val usage = message.usage ?: return@forEach
                     val breakdown = CacheUsageDiagnostics.resolvePromptBreakdown(usage)
@@ -307,10 +387,10 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
         }
     }
 
-    val diagnostics = CacheUsageDiagnostics.analyze(messages)
+    val (cursor, diagnostics) = CacheUsageDiagnostics.advance(prefix.diagnosticsCursor, messages)
     val payback = diagnostics.lastCompactionPayback
 
-    return SessionStatsSummaryUi(
+    val summary = SessionStatsSummaryUi(
         turns = turns,
         steps = steps,
         llmMs = llmMs,
@@ -348,6 +428,30 @@ internal fun deriveSessionStatsSummary(messages: List<AgentChatMessageUi>): Sess
         compactionRepayTokens = diagnostics.attribution.compactionRepayTokens,
         hasTokenUsage = hasTokenUsage,
     )
+    return SessionStatsPrefixState(summary, cursor, latestUsage, contextSnapshot, usageMessageId)
+}
+
+internal fun formatCacheHitRate(cachedTokens: Int, promptTokens: Int, locale: Locale = Locale.getDefault()): String? {
+    if (cachedTokens < 0 || promptTokens <= 0) return null
+    val rate = (cachedTokens.toDouble() / promptTokens.toDouble() * 100.0).coerceIn(0.0, 100.0)
+    return NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = if (rate == rate.toLong().toDouble()) 0 else 1
+        maximumFractionDigits = 1
+    }.format(rate) + "%"
+}
+
+internal fun formatContextSnapshot(
+    contextTokens: Int?,
+    contextWindow: Int?,
+    locale: Locale = Locale.getDefault(),
+): String? {
+    if (contextTokens == null || contextTokens < 0 || contextWindow == null || contextWindow <= 0) return null
+    return "${formatCompactTokenCount(contextTokens, locale)}/${formatCompactTokenCount(contextWindow, locale)}"
+}
+
+internal fun estimateStreamingTokensPerSecond(tokens: Int, elapsedMs: Long): Double? {
+    if (tokens <= 0 || elapsedMs <= 0L) return null
+    return tokens * 1000.0 / elapsedMs
 }
 
 internal fun contextUsageProgress(contextTokens: Int?, contextWindow: Int?): Float? {

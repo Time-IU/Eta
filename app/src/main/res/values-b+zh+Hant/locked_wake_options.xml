@@ -1,0 +1,6 @@
+<resources>
+    <string name="locked_wake_direct_answers">鎖定畫面直接問答</string>
+    <string name="locked_wake_direct_answers_summary">僅將本句提問傳送至已設定的模型。旁人可能提問，也可能看到或聽到回覆。敏感操作需解鎖。</string>
+    <string name="locked_weather_title">鎖定畫面天氣查詢</string>
+    <string name="locked_weather_summary">僅查詢本地天氣時，將最近位置取整至 0.1° 後傳送至 Open-Meteo，不傳送提問內容。</string>
+</resources>

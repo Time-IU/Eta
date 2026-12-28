@@ -10,7 +10,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScroll
+import io.github.mangi.eta.ui.components.chatHorizontalScrollRegion
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -125,6 +128,8 @@ internal fun CouiButton(
     role: CouiButtonRole = CouiButtonRole.Secondary,
     minHeight: Dp = CouiDialogDefaults.buttonHeight,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    maxLines: Int = 1,
+    textStyle: TextStyle? = null,
 ) {
     val dark = CouiTheme.isDark
     val scheme = CouiTheme.colorSchemeFor(dark)
@@ -217,13 +222,29 @@ internal fun CouiButton(
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            kind = CouiTextKind.ItemTitle,
-            color = textColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (textStyle == null) {
+            Text(
+                text = text,
+                kind = CouiTextKind.ItemTitle,
+                color = textColor,
+                maxLines = maxLines,
+                textAlign = TextAlign.Center,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            // Incoming pages occasionally override contrast/typography. Preserve
+            // the native COUI font metrics unless the caller explicitly changes
+            // them, and retain the disabled-state contrast from the native role.
+            BasicText(
+                text = text,
+                style = rememberCouiTextStyle(CouiTextKind.ItemTitle).merge(textStyle).copy(
+                    color = if (enabled && textStyle.color != Color.Unspecified) textStyle.color else textColor,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -482,7 +503,7 @@ internal fun <T : Any> CouiChipTabs(
                     .background(backgroundColor),
             )
             ChipTabRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().chatHorizontalScrollRegion(),
                 items = chipItems,
                 selectedKey = selectedKey,
                 onSelectedKeyChange = { key ->
@@ -499,7 +520,7 @@ internal fun <T : Any> CouiChipTabs(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .chatHorizontalScroll(rememberScrollState())
                 .selectableGroup()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -627,7 +648,10 @@ internal fun <T : Any> CouiSegmentedTabs(
 @Composable
 internal fun rememberCouiDialogMaterial(dark: Boolean = CouiTheme.isDark): CouiDialogMaterial? {
     val backdrop = rememberCouiWindowBackdrop()
-    return if (CouiDialogDefaults.isMaterialSupported() && backdrop != null) {
+    return if (io.github.mangi.eta.ui.app.LocalBlurEnabled.current &&
+        io.github.mangi.eta.ui.app.LocalLiquidGlassAllowed.current &&
+        androidx.compose.ui.platform.LocalView.current.isHardwareAccelerated &&
+        CouiDialogDefaults.isMaterialSupported() && backdrop != null) {
         CouiDialogDefaults.material(dark)
     } else {
         null
@@ -811,4 +835,3 @@ internal fun CouiInputDialog(
         autoFocus = autoFocus,
     )
 }
-

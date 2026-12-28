@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reply_choice">Choose an option</string>
+    <string name="reply_video">Video</string>
+    <string name="reply_video_play">▶ Play inline</string>
+    <string name="reply_video_external">Open externally</string>
+    <string name="reply_video_loading">Loading video (up to 48 MB)…</string>
+    <string name="reply_video_stop">Stop playback</string>
+    <string name="reply_video_retry">Playback failed · Retry</string>
+    <string name="reply_diff_edit">Requested replacement · preview only</string>
+    <string name="reply_diff_all">Replace all · request preview</string>
+    <string name="reply_diff_write">Write request · preview only</string>
+    <string name="reply_diff_append">Append request · preview only</string>
+    <string name="reply_self_check">Self-help diagnostics · Feature check</string>
+    <string name="reply_picker_failed">No image picker available</string>
+</resources>

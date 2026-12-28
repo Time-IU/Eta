@@ -2,15 +2,13 @@ package io.github.mangi.eta.hook.system
 
 import android.hardware.display.VirtualDisplayConfig
 import android.os.Binder
-import android.os.Build
 import android.view.Display
-import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedModule
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.eta.config.Prefs
-import io.github.mangi.eta.core.HookInstallation
-import io.github.mangi.eta.core.HookRegistrar
-import io.github.mangi.eta.core.HookSupport
+import io.github.mangi.eta.hook.support.HookInstallation
+import io.github.mangi.eta.hook.support.HookRegistrar
+import io.github.mangi.eta.hook.support.HookSupport
 import io.github.mangi.eta.core.ModuleConfig
 import io.github.mangi.eta.core.ModuleLogger
 import java.util.concurrent.ConcurrentHashMap
@@ -45,9 +43,6 @@ internal object VirtualDisplaySystemHooks {
     }
 
     private fun installDisplayManagerHooks(module: XposedModule, hooks: HookRegistrar, classLoader: ClassLoader) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return
-        }
         val dmsClass = HookSupport.findClassOrNull(classLoader, DMS_CLASS)
         val binderClass = HookSupport.findClassOrNull(classLoader, DMS_BINDER_CLASS)
         val createMethod = binderClass?.let { clazz ->
@@ -85,8 +80,16 @@ internal object VirtualDisplaySystemHooks {
             executable = createMethod,
             description = "DisplayManagerService\$BinderService.createVirtualDisplay",
         ) { chain ->
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-                !Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
+            if (!runCatching {
+                    // Retry the real framework bridge after transient service unavailability.
+                    // Missing/malformed signals fail closed; local App preferences are not authority.
+                    val preferences = module.getRemotePreferences(Prefs.GROUP)
+                    fun present(key: String): Boolean? =
+                        if (preferences.contains(key)) preferences.getBoolean(key, false) else null
+                    val effective = present(io.github.mangi.eta.config.UnifiedCanvasGatePolicy.EFFECTIVE_KEY)
+                    if (effective != null) effective else io.github.mangi.eta.config.UnifiedCanvasGatePolicy.enabled(
+                        null, present(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED))
+                }.getOrDefault(false)
             ) {
                 return@intercept chain.proceed()
             }
@@ -196,7 +199,6 @@ internal object VirtualDisplaySystemHooks {
     }
 
     @android.annotation.SuppressLint("WrongConstant")
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun upgradeVirtualDisplayConfig(config: VirtualDisplayConfig): VirtualDisplayConfig? {
         if (config.name != CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME) return null
         return runCatching {

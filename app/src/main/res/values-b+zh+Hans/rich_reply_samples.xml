@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_reply_samples_title">富格式样例</string>
+    <string name="rich_reply_samples_intro">固定演示数据，无需联网、模型或聊天。表单结果只留在本页；文档编辑仅暂存，除非你主动导出。消息菜单与抽屉请在真实聊天中另测。</string>
+    <string name="rich_reply_samples_images_failed">演示图片准备失败，其他样例仍可用。</string>
+    <string name="rich_reply_samples_draft">表单演示结果 · 未发送</string>
+</resources>

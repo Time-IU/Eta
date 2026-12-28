@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.terminal
 
+import io.github.mangi.eta.agent.terminal.LinuxCapabilityItem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,27 +12,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.itos.coui.layout.CouiPageDefaults
-import com.itos.coui.layout.Divider
-import com.itos.coui.layout.Group
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
-import io.github.mangi.eta.data.model.AppearanceUiStyle
-import io.github.mangi.eta.ui.app.LocalUiStyle
-import io.github.mangi.eta.ui.components.coui.CouiButton
-import io.github.mangi.eta.ui.components.coui.CouiButtonRole
-import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
-import io.github.mangi.eta.ui.components.coui.CouiPreference
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import io.github.mangi.eta.ui.components.GlassSpinnerPreference
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.github.mangi.eta.ui.components.settingsCardColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.itos.coui.layout.Group
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.coui.CouiPreference
 
 @Composable
 internal fun LinuxEnvironmentStatusCard(
@@ -44,14 +41,14 @@ internal fun LinuxEnvironmentStatusCard(
     actionEnabled: Boolean,
     onAction: () -> Unit,
 ) {
-    val uiStyle = LocalUiStyle.current
-    val body: @Composable () -> Unit = {
+    Card(
+        colors = settingsCardColors(),
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp, bottom = 12.dp),
+        insideMargin = PaddingValues(16.dp),
+    ) {
         Column(
-            modifier = if (uiStyle == AppearanceUiStyle.COUI) {
-                Modifier.padding(horizontal = CouiPageDefaults.rowPadding, vertical = 16.dp)
-            } else {
-                Modifier
-            },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -82,41 +79,13 @@ internal fun LinuxEnvironmentStatusCard(
                 )
             }
             actionText?.let {
-                if (uiStyle == AppearanceUiStyle.COUI) {
-                    CouiButton(
-                        text = it,
-                        enabled = actionEnabled,
-                        role = CouiButtonRole.Primary,
-                        onClick = onAction,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    TextButton(
-                        text = it,
-                        enabled = actionEnabled,
-                        onClick = onAction,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
-            }
-        }
-    }
-
-    when (uiStyle) {
-        AppearanceUiStyle.COUI -> {
-            Group {
-                body()
-            }
-        }
-        AppearanceUiStyle.MIUIX -> {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(top = 8.dp, bottom = 12.dp),
-                insideMargin = PaddingValues(16.dp),
-            ) {
-                body()
+                TextButton(
+                    text = it,
+                    enabled = actionEnabled,
+                    onClick = onAction,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -133,94 +102,59 @@ internal fun LinuxEnvironmentConfiguration(
 ) {
     val distributions = LinuxDistribution.entries
     val backends = listOf(LinuxExecutionBackend.PROOT, LinuxExecutionBackend.CHROOT)
-    when (LocalUiStyle.current) {
-        AppearanceUiStyle.COUI -> {
-            Group(title = stringResource(R.string.linux_environment_configuration)) {
-                CouiDropdownPreference(
-                    title = stringResource(R.string.linux_distribution_title),
-                    items = distributions.map { it.displayName() },
-                    selectedIndex = distributions.indexOf(distribution),
-                    enabled = enabled,
-                    onSelectedIndexChange = { onDistributionSelected(distributions[it]) },
+    Card(
+        colors = settingsCardColors(),
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        GlassSpinnerPreference(
+            title = stringResource(R.string.linux_distribution_title),
+            items = distributions.map {
+                DropdownItem(
+                    text = it.displayName(),
+                    summary = stringResource(
+                        when (it) {
+                            LinuxDistribution.ALPINE -> R.string.linux_distribution_alpine_summary
+                            LinuxDistribution.DEBIAN -> R.string.linux_distribution_debian_summary
+                        },
+                    ),
                 )
-                Divider()
-                if (rootGranted || backend == LinuxExecutionBackend.CHROOT) {
-                    CouiDropdownPreference(
-                        title = stringResource(R.string.capability_linux_backend),
-                        items = backends.map { it.displayName() },
-                        selectedIndex = backends.indexOf(backend),
-                        enabled = enabled,
-                        onSelectedIndexChange = { index ->
-                            val chosen = backends.getOrNull(index) ?: return@CouiDropdownPreference
-                            if (chosen == LinuxExecutionBackend.PROOT || rootGranted) {
-                                onBackendSelected(chosen)
-                            }
-                        },
+            },
+            selectedIndex = distributions.indexOf(distribution),
+            enabled = enabled,
+            onSelectedIndexChange = { onDistributionSelected(distributions[it]) },
+        )
+        if (rootGranted || backend == LinuxExecutionBackend.CHROOT) {
+            GlassSpinnerPreference(
+                title = stringResource(R.string.capability_linux_backend),
+                items = backends.map {
+                    DropdownItem(
+                        text = it.displayName(),
+                        summary = stringResource(
+                            when (it) {
+                                LinuxExecutionBackend.PROOT -> R.string.capability_linux_proot_summary
+                                LinuxExecutionBackend.CHROOT -> R.string.capability_linux_chroot_summary
+                            },
+                        ),
+                        enabled = it == LinuxExecutionBackend.PROOT || rootGranted,
                     )
-                } else {
-                    CouiPreference(
-                        title = stringResource(R.string.capability_linux_backend),
-                        value = backend.displayName(),
-                        showChevron = false,
+                },
+                selectedIndex = backends.indexOf(backend),
+                enabled = enabled,
+                onSelectedIndexChange = { onBackendSelected(backends[it]) },
+            )
+        } else {
+            BasicComponent(
+                title = stringResource(R.string.capability_linux_backend),
+                endActions = {
+                    Text(
+                        text = backend.displayName(),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
                     )
-                }
-            }
-        }
-        AppearanceUiStyle.MIUIX -> {
-            Card(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                WindowSpinnerPreference(
-                    title = stringResource(R.string.linux_distribution_title),
-                    items = distributions.map {
-                        DropdownItem(
-                            text = it.displayName(),
-                            summary = stringResource(
-                                when (it) {
-                                    LinuxDistribution.ALPINE -> R.string.linux_distribution_alpine_summary
-                                    LinuxDistribution.DEBIAN -> R.string.linux_distribution_debian_summary
-                                },
-                            ),
-                        )
-                    },
-                    selectedIndex = distributions.indexOf(distribution),
-                    enabled = enabled,
-                    onSelectedIndexChange = { onDistributionSelected(distributions[it]) },
-                )
-                if (rootGranted || backend == LinuxExecutionBackend.CHROOT) {
-                    WindowSpinnerPreference(
-                        title = stringResource(R.string.capability_linux_backend),
-                        items = backends.map {
-                            DropdownItem(
-                                text = it.displayName(),
-                                summary = stringResource(
-                                    when (it) {
-                                        LinuxExecutionBackend.PROOT -> R.string.capability_linux_proot_summary
-                                        LinuxExecutionBackend.CHROOT -> R.string.capability_linux_chroot_summary
-                                    },
-                                ),
-                                enabled = it == LinuxExecutionBackend.PROOT || rootGranted,
-                            )
-                        },
-                        selectedIndex = backends.indexOf(backend),
-                        enabled = enabled,
-                        onSelectedIndexChange = { onBackendSelected(backends[it]) },
-                    )
-                } else {
-                    BasicComponent(
-                        title = stringResource(R.string.capability_linux_backend),
-                        endActions = {
-                            Text(
-                                text = backend.displayName(),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                            )
-                        },
-                    )
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -240,3 +174,32 @@ internal fun LinuxExecutionBackend.displayName(): String = stringResource(
         LinuxExecutionBackend.CHROOT -> R.string.capability_linux_chroot
     },
 )
+
+@Composable
+internal fun LinuxCapabilitySection(items: List<LinuxCapabilityItem>, checking: Boolean) {
+    if (items.isEmpty() && !checking) return
+    val body: @Composable () -> Unit = {
+        if (checking && items.isEmpty()) {
+            if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+                CouiPreference(title = "正在检测环境能力…", summary = "直接检测当前发行版的工具", showChevron = false)
+            } else {
+                BasicComponent(title = "正在检测环境能力…", summary = "直接检测当前发行版的工具")
+            }
+        }
+        items.forEach { item ->
+            val label = if (item.ready) "可用" else "未安装"
+            if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+                CouiPreference(title = item.title, summary = item.purpose, value = label, showChevron = false)
+            } else {
+                BasicComponent(title = item.title, summary = item.purpose,
+                    endActions = { Text(label, style = MiuixTheme.textStyles.footnote1) })
+            }
+        }
+    }
+    if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+        Group(title = "环境能力 · 自动检测") { body() }
+    } else {
+        top.yukonga.miuix.kmp.basic.SmallTitle("环境能力 · 自动检测")
+        Card(colors = settingsCardColors(), modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) { body() }
+    }
+}

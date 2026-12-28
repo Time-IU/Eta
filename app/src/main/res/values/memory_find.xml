@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_find_open">Find in MEMORY.md</string>
+    <string name="memory_find_hint">Find a word or paste a paragraph</string>
+    <string name="memory_find_searching">Searching draft…</string>
+    <string name="memory_find_source">Markdown source</string>
+</resources>

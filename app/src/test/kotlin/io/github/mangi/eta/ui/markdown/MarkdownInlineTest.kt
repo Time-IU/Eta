@@ -112,6 +112,41 @@ class MarkdownInlineTest {
         assertTrue(paragraph.text.hasSpanCovering("Ctrl") { it.fontFamily == EtaMonospace })
     }
 
+    @Test
+    fun searchProjectsOnlyTheSelectedDuplicateAfterMarkdownSyntax() {
+        val source = "**needle** [needle](https://example.com/needle) `needle`"
+        val paragraph = paragraphOf(source)
+        val linkLabel = source.indexOf("[needle") + 1
+        val hiddenUrl = source.indexOf("needle)")
+        val code = source.lastIndexOf("needle")
+        fun matched(start: Int, count: Int = 6) = paragraph.sourceRuns
+            .projectSearchRange(start until start + count, paragraph.text.length)
+        assertEquals(listOf(7..12), matched(linkLabel))
+        assertTrue(matched(hiddenUrl).isEmpty())
+        assertEquals(listOf(paragraph.text.text.lastIndexOf("needle").let { it..it + 5 }), matched(code))
+        assertTrue(matched(0, 2).isEmpty())
+    }
+
+    @Test
+    fun searchMapsDecodedEntityAndFollowingUtf16Characters() {
+        val source = "&amp; 😀 target"
+        val paragraph = paragraphOf(source)
+        assertEquals("& 😀 target", paragraph.text.text)
+        assertEquals(listOf(0..0), paragraph.sourceRuns.projectSearchRange(1..3, paragraph.text.length))
+        assertEquals(listOf(2..3), paragraph.sourceRuns.projectSearchRange(6..7, paragraph.text.length))
+        assertEquals(listOf(5..10), paragraph.sourceRuns.projectSearchRange(9..14, paragraph.text.length))
+    }
+
+    @Test
+    fun searchMapsFenceBodyNotFenceMetadata() {
+        val source = "```needle\nfirst\n  needle\n```"
+        val code = StreamingGfmParserSession().parse(source, isComplete = true).document.blocks.filterIsInstance<MarkdownCode>().single()
+        val start = source.lastIndexOf("needle")
+        val rendered = code.text.text.indexOf("needle")
+        assertTrue(code.sourceRuns.projectSearchRange(3..8, code.text.length).isEmpty())
+        assertEquals(listOf(rendered..rendered + 5), code.sourceRuns.projectSearchRange(start..start + 5, code.text.length))
+    }
+
     private fun paragraphOf(source: String, isComplete: Boolean = true): MarkdownParagraph =
         StreamingGfmParserSession().parse(source, isComplete = isComplete)
             .document.blocks.filterIsInstance<MarkdownParagraph>().single()

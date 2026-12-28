@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_rich_reply_add_to_draft">Add to draft</string>
+    <string name="chat_rich_reply_task_plan_only">Plan only · No verified progress</string>
+</resources>

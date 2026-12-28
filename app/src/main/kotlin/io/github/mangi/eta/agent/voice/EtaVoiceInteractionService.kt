@@ -3,6 +3,9 @@ package io.github.mangi.eta.agent.voice
 import android.app.KeyguardManager
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -16,16 +19,50 @@ import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.core.AssistantContextFlags
 
 class EtaVoiceInteractionService : VoiceInteractionService() {
+    private var wakeRegistered = false
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (activeService !== this@EtaVoiceInteractionService || !wakeRegistered) return
+            if (intent.action == PROBE_VOICE) {
+                if (isOrderedBroadcast && SystemAssistantRoleGateway.isRoleHeld(context)) resultCode = VOICE_READY
+                return
+            }
+            if (intent.action != EtaWakeService.ACTION_LOCKED_WAKE) return
+            val mode = wakeEntryMode(intent.getStringExtra(EXTRA_WAKE_MODE))
+            if (mode != WakeMode.ALWAYS || !wakePlatformAuthorized(mode)) return
+            runCatching {
+                startActivity(Intent(this@EtaVoiceInteractionService, EtaLockedWakeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_WAKE_MODE, mode.name))
+            }.onFailure { AndroidAgentLogger.warn("Eta wake lock-screen launch rejected: ${it.safeLogType()}") }
+        }
+    }
+
     override fun onReady() {
         super.onReady()
         activeService = this
+        if (!wakeRegistered) {
+            registerReceiver(wakeReceiver, IntentFilter(EtaWakeService.ACTION_LOCKED_WAKE).apply { addAction(PROBE_VOICE) }, Context.RECEIVER_NOT_EXPORTED)
+            wakeRegistered = true
+        }
         if (Build.VERSION.SDK_INT >= 37) {
             setInvocationEffectEnabled(true)
         }
     }
 
-    override fun onShutdown() {
+    private fun clearReady() {
+        if (wakeRegistered) unregisterReceiver(wakeReceiver)
+        wakeRegistered = false
         if (activeService === this) activeService = null
+    }
+
+    override fun onDestroy() {
+        clearReady()
+        super.onDestroy()
+    }
+
+    override fun onShutdown() {
+        clearReady()
         super.onShutdown()
     }
 
@@ -43,6 +80,13 @@ class EtaVoiceInteractionService : VoiceInteractionService() {
     companion object {
         @Volatile
         private var activeService: EtaVoiceInteractionService? = null
+
+        internal fun requestWakeSession(mode: WakeMode): Boolean {
+            val service = activeService ?: return false
+            if (!service.mayPresentWakeEntry(mode)) return false
+            service.showSession(Bundle().apply { putString(EXTRA_WAKE_MODE, mode.name) }, 0)
+            return true
+        }
 
         internal fun requestSession(): Boolean {
             val service = activeService ?: return false
@@ -91,11 +135,7 @@ class EtaVoiceAssistActivity : Activity() {
             AssistantEntryFallback.PERMISSION_GUIDANCE -> {
                 AndroidAgentLogger.warn("Eta assistant visible_failure overlay_permission_missing")
                 Toast.makeText(this, "助理会话不可用，请允许 Eta 显示悬浮窗后重试。", Toast.LENGTH_LONG).show()
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                }.onFailure {
-                    Toast.makeText(this, "请在系统设置中允许 Eta 显示悬浮窗。", Toast.LENGTH_LONG).show()
-                }
+                io.github.mangi.eta.ui.navigation.OverlayPermissionNavigation.open(this)
             }
         }
         finish()

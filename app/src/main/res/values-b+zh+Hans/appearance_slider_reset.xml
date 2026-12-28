@@ -1,0 +1,4 @@
+<resources>
+  <string name="appearance_reset_sliders">恢复滑条默认值</string>
+  <string name="appearance_reset_sliders_summary">仅重置会话列表横滑区域、滑动灵敏度、滑动切换距离和界面缩放。</string>
+</resources>

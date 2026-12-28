@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.terminal
 
+import io.github.mangi.eta.branding.etaBrand
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.runtime.QueuedNotifications
 import io.github.mangi.eta.ui.MainActivity
 
 internal object BackgroundCommandNotification {
@@ -14,29 +16,34 @@ internal object BackgroundCommandNotification {
     private const val NOTIFICATION_ID = 1124
 
     fun show(context: Context, task: DetachedTask) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "后台命令结果", NotificationManager.IMPORTANCE_DEFAULT))
+        val manager = QueuedNotifications(context)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL,
+                context.getString(R.string.execution_bg_cmd_channel),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_TERMINAL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val title = when (task.commandStatus) {
-            "completed" -> "后台命令已完成"
-            "timed_out" -> "后台命令已超时"
-            "stopped" -> "后台命令已停止"
-            "interrupted" -> "后台命令已中断"
-            else -> "后台命令执行失败"
+            "completed" -> context.getString(R.string.execution_bg_cmd_completed)
+            "timed_out" -> context.getString(R.string.execution_bg_cmd_timed_out)
+            "stopped" -> context.getString(R.string.execution_bg_cmd_stopped)
+            "interrupted" -> context.getString(R.string.execution_bg_cmd_interrupted)
+            else -> context.getString(R.string.execution_bg_cmd_failed)
         }
         val notification = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(0xFF4285F4.toInt())
+                .etaBrand(context)
             .setContentTitle(title)
-            .setContentText(task.description.ifBlank { "在终端的后台任务中查看状态和日志" })
-            .setSubText(task.exitCode?.let { "退出码 $it" })
+            .setContentText(task.description.ifBlank { context.getString(R.string.execution_bg_cmd_open_hint) })
+            .setSubText(task.exitCode?.let { context.getString(R.string.execution_bg_cmd_exit_code, it) })
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        if (manager.areNotificationsEnabled()) manager.notify(task.id, NOTIFICATION_ID, notification)
+        manager.notify(task.id, NOTIFICATION_ID, notification)
     }
 }

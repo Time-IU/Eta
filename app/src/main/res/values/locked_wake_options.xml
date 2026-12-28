@@ -1,0 +1,6 @@
+<resources>
+    <string name="locked_wake_direct_answers">Answer questions on the lock screen</string>
+    <string name="locked_wake_direct_answers_summary">Only the current question is sent to the configured model. Others nearby may ask questions and see or hear the answers. Sensitive actions require unlocking.</string>
+    <string name="locked_weather_title">Lock screen weather</string>
+    <string name="locked_weather_summary">For local forecasts, share a recent location rounded to 0.1° with Open-Meteo. No question text is sent.</string>
+</resources>

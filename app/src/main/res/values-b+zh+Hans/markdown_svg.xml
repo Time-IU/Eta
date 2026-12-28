@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_svg_preview">预览 SVG</string>
+    <string name="markdown_svg_source">查看源码</string>
+    <string name="markdown_svg_transparent">背景：透明</string>
+    <string name="markdown_svg_grid">背景：棋盘格</string>
+    <string name="markdown_svg_white">背景：白色</string>
+    <string name="markdown_svg_black">背景：黑色</string>
+    <string name="markdown_svg_gestures">双指缩放，拖动平移，双击还原</string>
+    <string name="markdown_svg_save_svg">保存 SVG</string>
+    <string name="markdown_svg_save_png">保存高清 PNG</string>
+    <string name="markdown_svg_saved_svg">SVG 已保存到 Download/Eta</string>
+    <string name="markdown_svg_saved_png">透明 PNG 已保存到 Pictures/Eta</string>
+    <string name="markdown_svg_save_failed">图片保存失败</string>
+    <string name="markdown_svg_error">SVG 不安全、不受支持或超过限制，已保留源码。</string>
+    <string name="markdown_svg_unsupported_attribute">SVG 含有不受支持的属性，已保留源码。</string>
+    <string name="markdown_svg_malformed">SVG 的 XML 格式无效，已保留源码。</string>
+    <string name="markdown_svg_size_limit">SVG 超过预览大小限制，已保留源码。</string>
+    <string name="markdown_svg_busy">打开的 SVG 预览过多，请关闭一个后重试。</string>
+    <string name="markdown_svg_compat">兼容预览</string>
+    <string name="markdown_svg_native">原生预览</string>
+    <string name="markdown_svg_compat_error">兼容预览不可用。</string>
+    <string name="markdown_svg_native_error">原生预览不可用，可手动尝试兼容预览或保存已校验的 SVG。</string>
+    <string name="markdown_svg_saved_preview">高清导出不可用，已按预览尺寸保存 PNG 到 Pictures/Eta。</string>
+</resources>

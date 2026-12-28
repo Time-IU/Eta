@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reply_choice">請選擇</string>
+    <string name="reply_video">影片</string>
+    <string name="reply_video_play">▶ 內嵌播放</string>
+    <string name="reply_video_external">交給外部應用程式</string>
+    <string name="reply_video_loading">正在載入影片（上限 48 MB）…</string>
+    <string name="reply_video_stop">停止播放</string>
+    <string name="reply_video_retry">播放失敗 · 重試</string>
+    <string name="reply_diff_edit">替換差異 · 僅預覽請求</string>
+    <string name="reply_diff_all">全部替換 · 僅預覽請求</string>
+    <string name="reply_diff_write">寫入內容 · 僅預覽請求</string>
+    <string name="reply_diff_append">附加內容 · 僅預覽請求</string>
+    <string name="reply_self_check">自助診斷 · 功能自檢</string>
+    <string name="reply_picker_failed">無法開啟圖片選擇器</string>
+</resources>

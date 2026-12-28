@@ -1,8 +1,12 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.agent.voice.audio.validateSpeechSettings
 import android.app.Application
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
+import io.github.mangi.eta.agent.voice.tts.streamSpeech
+import io.github.mangi.eta.agent.voice.tts.supportsSpeechSession
+import io.github.mangi.eta.agent.voice.tts.synthesizeSpeech
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.SystemTtsConfig

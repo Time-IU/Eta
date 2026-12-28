@@ -1,5 +1,14 @@
 package io.github.mangi.eta.ui.screens.home
 
+import io.github.mangi.eta.ui.app.ChatDraftSession
+import io.github.mangi.eta.ui.model.ToolToggleKind
+import io.github.mangi.eta.ui.model.ToolAccessUiState
+import io.github.mangi.eta.ui.model.CommandPaletteUi
+import io.github.mangi.eta.ui.model.CommandResultUi
+import io.github.mangi.eta.ui.model.AgentCommand
+import io.github.mangi.eta.ui.app.AgentCommands
+import io.github.mangi.eta.agent.display.dashboard.AgentConfirmGuard
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -7,12 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.mangi.eta.ui.components.AgentChatBody
-import io.github.mangi.eta.ui.components.AgentConversationLoadState
+import io.github.mangi.eta.ui.components.chat.AgentChatBody
+import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
-import io.github.mangi.eta.ui.components.chatConversationCompositionKey
+import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
+import io.github.mangi.eta.ui.markdown.LocalChatRichReplyDraft
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
@@ -27,9 +37,19 @@ import io.github.mangi.eta.ui.model.roleplayChatUi
  */
 @Composable
 internal fun AgentHomeScreen(
+    draftSession: ChatDraftSession,
     state: AgentChatHomeUiState,
     modelPickerState: AgentModelPickerUiState,
     conversationKey: String?,
+    searchOpenRequested: Boolean = false,
+    onSearchOpenConsumed: () -> Unit = {},
+    commands: List<AgentCommand> = AgentCommands.builtIns,
+    commandResult: CommandResultUi? = null,
+    commandPalette: CommandPaletteUi? = null,
+    isPaused: Boolean = false,
+    toolAccess: ToolAccessUiState = ToolAccessUiState(),
+    onRefreshToolAccess: () -> Unit = {},
+    onOpenModelProviders: () -> Unit = {},
     onAction: (AgentHomeAction) -> Unit,
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
@@ -38,7 +58,11 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
+    onRichReplyDraft: ((String) -> Unit)? = null,
 ) {
+    LaunchedEffect(conversationKey) {
+        AgentConfirmGuard.bindConversation(conversationKey.orEmpty())
+    }
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
     key(chatConversationCompositionKey(conversationKey)) {
         if (!state.isConversationLoaded) {
@@ -55,9 +79,48 @@ internal fun AgentHomeScreen(
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
+                LocalChatRichReplyDraft provides onRichReplyDraft.takeUnless { state.messageEdit != null || isBranching || isDrawerOpen },
             ) {
                 AgentChatBody(
                     messages = state.messages,
+                    searchOpenRequested = searchOpenRequested,
+                    onSearchOpenConsumed = onSearchOpenConsumed,
+                    draftKey = conversationKey,
+                    draftSession = draftSession,
+                    onOpenModelProviders = onOpenModelProviders,
+                    commands = commands,
+                    commandResult = commandResult,
+                    commandPalette = commandPalette,
+                    onDismissCommandResult = { onAction(AgentHomeAction.DismissCommandResult) },
+                    onPickPaletteEntry = { onAction(AgentHomeAction.PickPaletteEntry(it.key)) },
+                    onCloseCommandPalette = { onAction(AgentHomeAction.CloseCommandPalette) },
+                    onLongPressPaletteEntry = { onAction(AgentHomeAction.ShowPaletteEntryDetail(it.key)) },
+                    commandConfirm = state.commandConfirm,
+                    onConfirmCommand = { onAction(AgentHomeAction.ConfirmAgentCommand) },
+                    onDismissCommandConfirm = { onAction(AgentHomeAction.DismissAgentCommandConfirm) },
+                    onQueueMessage = { onAction(AgentHomeAction.QueueMessage(it)) },
+                    isPaused = isPaused,
+                    onPause = { onAction(AgentHomeAction.PauseRun) },
+                    onResume = { onAction(AgentHomeAction.ResumeRun) },
+                    searchJump = state.searchJump,
+                    onSearchJumpConsumed = { onAction(AgentHomeAction.SearchJumpConsumed) },
+                    resumableRun = state.resumableRun,
+                    onResumeInterruptedRun = { onAction(AgentHomeAction.ResumeInterruptedRun) },
+                    onDismissInterruptedRun = { onAction(AgentHomeAction.DismissInterruptedRun) },
+                    onForkMessage = { onAction(AgentHomeAction.ForkMessage(it)) },
+                    onOpenNavigator = { onAction(AgentHomeAction.OpenConversationNavigator) },
+                    toolAccess = toolAccess,
+                    pendingMessageRefs = state.pendingMessageRefs,
+                    onAttachReference = { onAction(AgentHomeAction.AttachMessageReference(it)) },
+                    onRemoveReference = { onAction(AgentHomeAction.RemoveMessageReference(it)) },
+                    onRefreshToolAccess = onRefreshToolAccess,
+                    onToggleTool = { item, enabled ->
+                        when (item.kind) {
+                            ToolToggleKind.Mcp -> onAction(AgentHomeAction.ToggleMcpServer(item.id, enabled))
+                            ToolToggleKind.Skill -> onAction(AgentHomeAction.ToggleSkill(item.id, enabled))
+                        }
+                    },
+                    onOpenConversation = { onAction(AgentHomeAction.OpenConversation(it)) },
                     modelPickerState = modelPickerState,
                     topInset = topInset,
                     isCompacting = state.isCompacting,
@@ -103,6 +166,7 @@ internal fun AgentHomeScreen(
                     onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },
                     hasEarlierMessages = state.hasEarlierMessages,
                     messageStartIndex = state.messageStartIndex,
+                    earlierStatsPrefix = state.earlierStatsPrefix,
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = { onAction(AgentHomeAction.LoadEarlierMessages) },
                     onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },

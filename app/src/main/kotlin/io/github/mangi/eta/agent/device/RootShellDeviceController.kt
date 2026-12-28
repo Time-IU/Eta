@@ -1,8 +1,9 @@
 package io.github.mangi.eta.agent.device
 
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.display.GuiVisualFrame
 import io.github.mangi.eta.agent.media.AgentImageCodec
-import io.github.mangi.eta.agent.model.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
@@ -12,7 +13,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Rect
-import android.os.Build
 import android.os.SystemClock
 import android.view.Display
 import java.io.IOException
@@ -30,6 +30,7 @@ internal class RootShellDeviceController(
     private val screenshotExcludedPackages: () -> Set<String> = { emptySet() },
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
 ) : AutoCloseable {
+    private val frameIds = AtomicLong()
     private val processSupervisor = ShellProcessSupervisor(rootAvailable = rootAvailable)
 
     override fun close() {
@@ -46,6 +47,8 @@ internal class RootShellDeviceController(
         val image: AgentModelClient.ModelImage?,
         val elementObservation: ElementObservation?,
         val coordinateSpace: CoordinateSpace?,
+        internal val privateSnapshot: AgentAccessibilityService.NodeSnapshot? = null,
+        internal val frame: GuiVisualFrame? = null,
     )
 
     data class ElementObservation(
@@ -126,9 +129,11 @@ internal class RootShellDeviceController(
         val display = screenSize(displayId)
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
         val accessibilityObservation = accessibility?.observeNodeSnapshot(
-            maxNodes = nodeLimit,
+            // The wire budget is not an identity/ambiguity budget. Even screenshot-only
+            // observations need a window and private risk labels (an empty list is OK).
+            maxNodes = 120,
             displayId = displayId,
-            includeNodes = includeUiTree,
+            includeNodes = includeUiTree || includeScreenshot,
         )
         // 系统 uiautomator 会暂时抑制其他无障碍服务，不能因活跃服务返回空树而反复启动它。
         val mayUseUiAutomator = ScreenObservationMetadata.mayUseUiAutomator(
@@ -154,9 +159,9 @@ internal class RootShellDeviceController(
                     source = ElementSource.ACCESSIBILITY,
                     packageName = accessibilitySnapshot.packageName,
                     windowId = accessibilitySnapshot.windowId,
-                    nodes = accessibilitySnapshot.nodes.map { it.toUiNode() },
+                    nodes = accessibilitySnapshot.nodes.take(nodeLimit).map { it.toUiNode() },
                     maxNodes = nodeLimit,
-                    truncated = accessibilitySnapshot.truncated,
+                    truncated = accessibilitySnapshot.truncated || accessibilitySnapshot.nodes.size > nodeLimit,
                     accessibilitySnapshot = accessibilitySnapshot,
                 )
             } else if (uiAutomatorDump?.outcome == ShellActionOutcomePolicy.Outcome.SUCCEEDED) {
@@ -192,6 +197,7 @@ internal class RootShellDeviceController(
                 }
             }
         }
+        val frameStart = SystemClock.elapsedRealtime()
         val capture = if (includeScreenshot) captureScreenshot(displayId) else ScreenCapture.notRequested()
         val image = capture.image
         val coordinateSpace = if (image?.width != null && image.height != null) {
@@ -284,7 +290,18 @@ internal class RootShellDeviceController(
                         .put("height", image.height)
                 }
             )
-        return Observation(json.toString(), image, elementObservation, coordinateSpace)
+        return Observation(json.toString(), image, elementObservation, coordinateSpace,
+            accessibilityObservation?.snapshot, capture.frame(frameStart))
+    }
+
+    private fun ScreenCapture.frame(start: Long): GuiVisualFrame? {
+        if (!complete || partial || image == null || image.bytes <= 0) return null
+        return GuiVisualFrame.capture(frameIds.incrementAndGet(), start, image.reference.substringAfter("base64,", ""))
+    }
+
+    fun recaptureFrame(displayId: Int): GuiVisualFrame? {
+        val start = SystemClock.elapsedRealtime()
+        return captureScreenshot(displayId).frame(start)
     }
 
     fun tap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
@@ -871,10 +888,9 @@ internal class RootShellDeviceController(
             return ScreenCapture.failed(source = "virtual_display", code = "SCREENSHOT_UNAVAILABLE")
         }
         val excludedPackages = screenshotExcludedPackages()
-        // Android 14 起优先逐窗口截图，排除 Eta 浮层；旧系统只保留满足排除合同的 Root 回退。
+        // 优先逐窗口截图以排除 Eta 浮层。
         val service = AgentAccessibilityService.current()
-        val windowScreenshotSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-        if (service != null && windowScreenshotSupported) {
+        if (service != null) {
             val captureStartedAt = SystemClock.elapsedRealtime()
             val result = runCatching {
                 service.captureScreenshotExcludingOverlays(excludedPackages)
@@ -943,11 +959,7 @@ internal class RootShellDeviceController(
                 criticalWindowMissing = false,
             )
         ) {
-            val code = if (!windowScreenshotSupported) {
-                "WINDOW_SCREENSHOT_UNSUPPORTED"
-            } else {
-                "SCREENSHOT_UNAVAILABLE"
-            }
+            val code = "SCREENSHOT_UNAVAILABLE"
             logger.debug {
                 "Agent device action=capture_screenshot outcome=unavailable " +
                     "code=$code excludedPackages=${excludedPackages.size}"

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unified_canvas_title">后台操作</string>
+    <string name="unified_canvas_enable">启用后台操作</string>
+    <string name="unified_canvas_enable_summary">在独立的后台屏操作应用；保留原有设置与选择。</string>
+    <string name="unified_canvas_background">自动后台执行</string>
+    <string name="unified_canvas_background_summary">跨应用任务优先在后台屏执行；关闭后仍可显式选择在后台打开。</string>
+</resources>

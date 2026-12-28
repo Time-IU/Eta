@@ -3,9 +3,9 @@ package io.github.mangi.eta.hook.xiaoai
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import io.github.mangi.eta.agent.runtime.AgentEvent
+import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.R
-import io.github.mangi.eta.core.HookSupport
+import io.github.mangi.eta.hook.support.HookSupport
 import io.github.mangi.eta.core.ModuleLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.hook.EtaInjectedStrings

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_reply_note">语音唤醒回应（可选）。请选自己的纯人声录音，不含音乐或唤醒词。仅支持设备内部共享存储中的单声道 16 位 PCM WAV，最长 2 秒（不超过 192,044 字节）。</string>
+    <string name="wake_reply_choose">选择我的语音录音</string>
+    <string name="wake_reply_replace">更换语音回应</string>
+    <string name="wake_reply_remove">移除语音回应</string>
+    <string name="wake_reply_invalid">无法使用此录音。请选择符合要求的本地 WAV 并授权读取。</string>
+    <string name="wake_reply_builtin">唤醒时语音回应</string>
+    <string name="wake_reply_builtin_note">用已安装的系统离线中文音色说「我在」或「在呢」，再开始听指令。不需要录音。</string>
+    <string name="wake_reply_here">我在</string>
+    <string name="wake_reply_listening">在呢</string>
+</resources>

@@ -3,17 +3,22 @@ package io.github.mangi.eta.ui.app
 import android.util.DisplayMetrics
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -30,7 +35,15 @@ import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.AppearanceUiStyle
 import io.github.mangi.eta.data.model.DEFAULT_INTERFACE_SCALE
 import io.github.mangi.eta.data.model.normalizeInterfaceScale
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import io.github.mangi.eta.ui.components.DemandSceneBackdrop
+import io.github.mangi.eta.ui.components.TopLayerHost
+import io.github.mangi.eta.ui.components.TopLayerState
+import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.glass.LiquidGlassScene
+import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -38,22 +51,22 @@ import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.theme.platformDynamicColors
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 
 @Composable
 fun AgentAppTheme(
     appearance: AppearanceSettings,
-    applyInterfaceScale: Boolean,
+    applyInterfaceScale: Boolean? = null,
     onResolvedDarkModeChange: (Boolean) -> Unit = {},
+    provideGlassHost: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    // Existing app windows opt in through provideGlassHost; overlays default to the safe path.
+    val scaledWindow = applyInterfaceScale ?: provideGlassHost
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (appearance.themeMode) {
-        AppearanceThemeMode.SYSTEM -> systemDark
-        AppearanceThemeMode.LIGHT -> false
-        AppearanceThemeMode.DARK -> true
-    }
+    val isDark = appearance.themeMode.resolveDark(systemDark)
     val colorSchemeMode = when {
         !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.LIGHT -> ColorSchemeMode.Light
         !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.Dark
@@ -94,7 +107,7 @@ fun AgentAppTheme(
     } else {
         initialDisplayDensity
     }
-    val effectiveScale = if (applyInterfaceScale) {
+    val effectiveScale = if (scaledWindow) {
         normalizeInterfaceScale(appearance.interfaceScale)
     } else {
         DEFAULT_INTERFACE_SCALE
@@ -105,24 +118,24 @@ fun AgentAppTheme(
         context.resources.displayMetrics.density = baseDensity
         Density(context).also { context.resources.displayMetrics.density = saved }
     }
-    if (applyInterfaceScale) {
+    if (scaledWindow) {
         // 独立窗口（Dialog / Popup）的新 AndroidComposeView 从宿主 Context.resources 读取密度；
         // 以 configuration.densityDpi / 160f 为 100% 尺寸基准同步写入，保证页面与独立窗口缩放一致。
         context.resources.displayMetrics.density = targetDensity
         @Suppress("DEPRECATION")
         context.resources.displayMetrics.scaledDensity = targetDensity * configuration.fontScale
     }
-    DisposableEffect(context, applyInterfaceScale, baseDensity, configuration.fontScale) {
+    DisposableEffect(context, scaledWindow, baseDensity, configuration.fontScale) {
         onDispose {
-            if (applyInterfaceScale) {
+            if (scaledWindow) {
                 context.resources.displayMetrics.density = baseDensity
                 @Suppress("DEPRECATION")
                 context.resources.displayMetrics.scaledDensity = baseDensity * configuration.fontScale
             }
         }
     }
-    val appDensity = remember(context, targetDensity, configuration.fontScale, applyInterfaceScale) {
-        if (applyInterfaceScale) {
+    val appDensity = remember(context, targetDensity, configuration.fontScale, scaledWindow) {
+        if (scaledWindow) {
             context.resources.displayMetrics.density = targetDensity
             Density(context)
         } else {
@@ -131,9 +144,6 @@ fun AgentAppTheme(
     }
 
     val currentContent by rememberUpdatedState(content)
-    // 切换 UI 样式时移动同一内容树，保留导航栈、页面草稿与正在运行的任务状态。
-    val scopedContent = remember { movableContentOf { currentContent() } }
-
     MiuixTheme(controller = controller) {
         val baseMiuixColors = MiuixTheme.colorScheme
         val pureBlack = appearance.monetEnabled && appearance.pureBlackEnabled && isDark
@@ -179,11 +189,8 @@ fun AgentAppTheme(
         }
 
         val blurSupported = isRuntimeShaderSupported()
-        val effectiveBlur = if (appearance.uiStyle == AppearanceUiStyle.COUI) {
-            blurSupported
-        } else {
-            appearance.blurEnabled && blurSupported
-        }
+        // One user preference and host safety gate for all COUI pages, menus and dialogs.
+        val effectiveBlur = unifiedEffectsEnabled(appearance.blurEnabled, blurSupported, scaledWindow)
 
         MiuixTheme(colors = themedMiuixColors) {
             CompositionLocalProvider(
@@ -192,26 +199,97 @@ fun AgentAppTheme(
                 LocalCouiContourGlowEnabled provides effectiveBlur,
                 LocalAppearanceSettings provides appearance,
                 LocalUiStyle provides appearance.uiStyle,
+                LocalResolvedDarkTheme provides isDark,
+                LocalLiquidGlassAllowed provides scaledWindow,
                 LocalBlurEnabled provides effectiveBlur,
                 LocalTopBarBlurStyle provides appearance.topBarBlurStyle,
                 LocalPlatformDensity provides platformDensity,
                 LocalDensity provides appDensity,
             ) {
-                if (appearance.uiStyle == AppearanceUiStyle.COUI) {
-                    CouiTheme(darkTheme = isDark, colorScheme = couiNative) {
-                        if (effectiveBlur) {
-                            ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
-                                Box(Modifier.fillMaxSize().then(windowSource)) {
-                                    scopedContent()
-                                }
-                            }
-                        } else {
-                            scopedContent()
-                        }
+                // Do not move attached modifier nodes across the two theme trees.
+                key(appearance.uiStyle) {
+                    val themeContent: @Composable () -> Unit = {
+                        if (scaledWindow) LiquidGlassScene {
+                            if (provideGlassHost) AgentGlassHost(content = currentContent) else currentContent()
+                        } else if (provideGlassHost) AgentGlassHost(content = currentContent) else currentContent()
                     }
-                } else {
-                    scopedContent()
+                    if (appearance.uiStyle == AppearanceUiStyle.COUI) {
+                        CouiTheme(darkTheme = isDark, colorScheme = couiNative) {
+                            if (effectiveBlur) {
+                                ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
+                                    Box(Modifier.fillMaxSize().then(windowSource)) {
+                                        themeContent()
+                                    }
+                                }
+                            } else {
+                                themeContent()
+                            }
+                        }
+                    } else {
+                        themeContent()
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentGlassHost(content: @Composable () -> Unit) {
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    val delegateBackdrop = if (LocalBlurEnabled.current) rememberGlassBackdrop(surfaceColor) else null
+    val sceneBackdrop = remember(delegateBackdrop, surfaceColor) {
+        delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+    }
+    val topLayer = remember { TopLayerState() }
+    var hasActiveMiuixPopup by remember { mutableStateOf(false) }
+    var hasActiveTopLayerOverlay by remember { mutableStateOf(false) }
+    val hasActiveOverlay = hasActiveMiuixPopup || hasActiveTopLayerOverlay
+    val captureActive = hasActiveOverlay || sceneBackdrop?.isActive == true
+    if (sceneBackdrop != null) {
+        SideEffect {
+            sceneBackdrop.setDelegateAttached(captureActive)
+        }
+        LaunchedEffect(sceneBackdrop.isActive, hasActiveOverlay) {
+            if (!sceneBackdrop.isActive || hasActiveOverlay) return@LaunchedEffect
+            while (sceneBackdrop.isActive && !hasActiveOverlay) {
+                delay(250L)
+                sceneBackdrop.refreshIdleState()
+            }
+        }
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
+        popupHost = {
+            Box(
+                modifier = Modifier.onSizeChanged { size ->
+                    hasActiveMiuixPopup = size.width > 0 && size.height > 0
+                },
+            ) {
+                MiuixPopupHost()
+            }
+        },
+    ) {
+        CompositionLocalProvider(
+            LocalGlassSceneBackdrop provides sceneBackdrop,
+            LocalTopLayer provides topLayer,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .captureGlassBackdrop(
+                            if (captureActive) delegateBackdrop else null,
+                        ),
+                ) {
+                    content()
+                }
+                TopLayerHost(
+                    state = topLayer,
+                    onActiveOverlayChanged = { hasActiveTopLayerOverlay = it },
+                )
             }
         }
     }
@@ -227,6 +305,7 @@ private fun AppearancePaletteStyle.toMiuixPaletteStyle(): ThemePaletteStyle = wh
     AppearancePaletteStyle.MONOCHROME -> ThemePaletteStyle.Monochrome
     AppearancePaletteStyle.FIDELITY -> ThemePaletteStyle.Fidelity
     AppearancePaletteStyle.CONTENT -> ThemePaletteStyle.Content
+    AppearancePaletteStyle.CMF -> ThemePaletteStyle.Cmf
 }
 
 private fun AppearanceAccentColor.seedColor(): Color = when (this) {

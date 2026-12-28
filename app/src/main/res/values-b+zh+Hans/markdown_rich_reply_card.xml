@@ -1,0 +1,13 @@
+<resources>
+    <string name="markdown_rich_gallery">图片相册</string>
+    <string name="markdown_rich_doc">文档</string>
+    <string name="markdown_rich_doc_edit">编辑文档</string>
+    <string name="markdown_rich_doc_apply">应用修改</string>
+    <string name="markdown_rich_doc_cancel">取消编辑</string>
+    <string name="markdown_rich_doc_title">标题</string>
+    <string name="markdown_rich_doc_source">Markdown 源文</string>
+    <string name="markdown_rich_doc_loading">正在读取本地副本…</string>
+    <string name="markdown_rich_doc_saving">正在保存本地副本…</string>
+    <string name="markdown_rich_doc_rendering">正在渲染文档…</string>
+    <string name="markdown_rich_doc_empty">没有文档正文</string>
+</resources>

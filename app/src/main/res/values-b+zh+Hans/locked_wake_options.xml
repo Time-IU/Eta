@@ -1,0 +1,6 @@
+<resources>
+    <string name="locked_wake_direct_answers">锁屏直接问答</string>
+    <string name="locked_wake_direct_answers_summary">仅将本句提问发送至已配置的模型。旁人可能提问，也可能看到或听到回复。敏感操作需解锁。</string>
+    <string name="locked_weather_title">锁屏天气查询</string>
+    <string name="locked_weather_summary">仅查询本地天气时，将最近位置取整到 0.1° 后发送至 Open-Meteo，不发送提问内容。</string>
+</resources>

@@ -1,0 +1,3 @@
+<resources>
+    <string name="locked_wake_mismatch_notice">聲紋不符，請重新喚醒。</string>
+</resources>

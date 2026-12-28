@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="locked_wake_error">Error</string>
+    <string name="locked_wake_starting">Starting…</string>
+    <string name="locked_wake_listening">Listening…</string>
+    <string name="locked_wake_recognizing">Processing…</string>
+    <string name="locked_wake_ready">Unlock</string>
+    <string name="locked_wake_local_only">Lock-screen recognition requires enabled on-device speech recognition.</string>
+    <string name="locked_wake_no_result">No voice result. Close and try again.</string>
+    <string name="locked_wake_overlay_missing">Allow floating windows in settings after unlocking.</string>
+    <string name="locked_wake_unlocking">Unlocking…</string>
+    <string name="locked_wake_continue">Unlock to continue</string>
+    <string name="locked_wake_thinking">Thinking…</string>
+    <string name="locked_wake_answered">Answered</string>
+    <string name="locked_wake_unavailable">No answer. Unlock to continue.</string>
+</resources>

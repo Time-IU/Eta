@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.voice
 
+import io.github.mangi.eta.agent.voice.audio.SpeechAudioCapture
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 internal class EndpointSpeechAudioCapture(
     private val source: SpeechAudioCapture,
     silenceMs: Int,
+    private val diagnostic: (String) -> Unit = {},
     private val onEndpoint: () -> Unit,
 ) : SpeechAudioCapture {
     private val detector = SpeechEndpointDetector(silenceMs)
@@ -20,13 +22,24 @@ internal class EndpointSpeechAudioCapture(
         try {
             coroutineScope {
                 val forwarding = launch {
+                    var bytes = 0L
+                    var nextReport = 32000L
                     for (frame in source.frames) {
+                        // Stop before a potentially suspended downstream send. Still drain
+                        // the endpoint frame and any in-flight reads before publishing EOF.
+                        bytes += frame.size
+                        val hit = detector.accept(frame)
+                        if (hit) onEndpoint()
+                        if (hit || bytes >= nextReport) {
+                            diagnostic("pcmMs=${bytes / 32} ${detector.diagnostic()}")
+                            nextReport = bytes + 160000L
+                        }
                         frames.send(frame)
-                        if (detector.accept(frame)) onEndpoint()
                     }
                 }
                 source.record(onReady, onLevel)
                 forwarding.join()
+                diagnostic("code=pcm_drained ${detector.diagnostic()}")
             }
         } finally {
             frames.close()

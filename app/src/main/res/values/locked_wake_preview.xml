@@ -1,0 +1,4 @@
+<resources>
+    <string name="locked_wake_your_question">You asked</string>
+    <string name="locked_wake_countdown">Sending in %1$ds</string>
+</resources>

@@ -1,0 +1,1595 @@
+package io.github.mangi.eta.ui.screens.settings
+
+import io.github.mangi.eta.ui.CleanupIconTile
+import io.github.mangi.eta.ui.CleanupSettingsEntry
+import io.github.mangi.eta.ui.CleanupSettingsRow
+import io.github.mangi.eta.ui.CleanupSettingsGroups
+import io.github.mangi.eta.ui.CleanupSettingsRows
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import androidx.compose.ui.platform.LocalContext
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.ImportContacts
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SportsBar
+import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.SwipeUp
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.layout.Group
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import io.github.mangi.eta.ui.components.coui.LocalMatchMiuixSettingsTypography
+import com.itos.coui.text.CouiTextKind
+import com.itos.coui.text.Text as CouiText
+import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.voice.AssistantRoleHelper
+import io.github.mangi.eta.agent.voice.AssistantRoleStatus
+import io.github.mangi.eta.agent.voice.DefaultAssistantOwner
+import io.github.mangi.eta.config.PowerAssistantTarget
+import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.core.ModuleConfig
+import io.github.mangi.eta.data.model.AppearanceUiStyle
+import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.enabledModel
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import io.github.mangi.eta.data.update.AppLatestRelease
+import io.github.mangi.eta.data.update.PersonalDistribution
+import io.github.mangi.eta.ui.components.SelectionCopyDialog
+import io.github.mangi.eta.data.update.AppUpdateChecker
+import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
+import io.github.mangi.eta.ui.app.LocalUiStyle
+import io.github.mangi.eta.ui.components.LanguagePreference
+import io.github.mangi.eta.ui.components.MiuixDialogActions
+import io.github.mangi.eta.ui.components.MiuixScaffoldPage
+import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.StatusWarning
+import io.github.mangi.eta.ui.components.coui.CouiConfirmDialog
+import io.github.mangi.eta.ui.components.coui.CouiDropdownPreference
+import io.github.mangi.eta.ui.components.coui.CouiIconDivider
+import io.github.mangi.eta.ui.components.coui.CouiPageBottomSpacer
+import io.github.mangi.eta.ui.components.coui.CouiPreference
+import io.github.mangi.eta.ui.components.coui.CouiScaffoldPage
+import io.github.mangi.eta.ui.components.coui.CouiSettingsIcon
+import io.github.mangi.eta.ui.components.coui.CouiSwitchPreference
+import io.github.mangi.eta.ui.model.AgentModelPickerProjector
+import io.github.mangi.eta.ui.navigation.OverlayPermissionNavigation
+import io.github.mangi.eta.ui.navigation.AppRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import io.github.mangi.eta.ui.components.SettingsBasicComponent as BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import io.github.mangi.eta.ui.components.SettingsArrowPreference as ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import io.github.mangi.eta.ui.components.SettingsSwitchPreference as SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.EtaWindowDialog as WindowDialog
+
+private object SettingsIconColors {
+    val Blue = Color(0xFF4285F4)
+    val Green = StatusSuccess
+    val Orange = Color(0xFFFA7B17)
+    val Yellow = StatusWarning
+}
+
+/** Shared legacy Settings palette; both UI styles resolve omitted tints identically. */
+internal fun settingsIconTint(icon: ImageVector): Color = when (icon) {
+    Icons.AutoMirrored.Rounded.MenuBook,
+    Icons.Rounded.SportsBar,
+    Icons.Rounded.Inventory2,
+    Icons.Rounded.BrightnessHigh,
+    Icons.Rounded.Palette,
+    Icons.Rounded.BugReport -> SettingsIconColors.Orange
+    Icons.Rounded.ImportContacts,
+    Icons.Rounded.Dashboard,
+    Icons.Rounded.SupportAgent,
+    Icons.Rounded.Settings,
+    Icons.Rounded.SystemUpdate -> SettingsIconColors.Green
+    Icons.Rounded.PowerSettingsNew -> SettingsIconColors.Yellow
+    else -> SettingsIconColors.Blue
+}
+
+@Composable
+internal fun SettingsGroupCard(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+internal fun SettingsIcon(
+    icon: ImageVector,
+    enabled: Boolean = true,
+    tint: Color = settingsIconTint(icon),
+) {
+    Box(modifier = Modifier.padding(end = 8.dp)) {
+        CleanupIconTile(icon = icon, tint = tint, enabled = enabled)
+    }
+}
+
+/**
+ * 模块配置界面。
+ *
+ * 开关默认值由 [Prefs.Keys.BOOLEAN_DEFAULTS] 统一定义。Eta Runtime 自己消费的开关写入
+ * App 本地配置；仅 Hook 消费的开关通过 RemotePreferences 提交到 LSPosed。
+ */
+@Composable
+internal fun SettingsScreen(
+    context: Context,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+) {
+    SettingsPageContent(context = context, onNavigate = onNavigate, onBack = onBack)
+}
+
+@Composable
+private fun SettingsPageContent(
+    context: Context,
+    onNavigate: (AppRoute) -> Unit,
+    onBack: () -> Unit,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
+    var hasConnectedFramework by remember { mutableStateOf(enhancementHistory.hasConnected) }
+
+    // 悬浮窗权限状态：授权后从系统设置返回时（ON_RESUME）刷新。
+    var overlayGranted by remember {
+        mutableStateOf(android.provider.Settings.canDrawOverlays(context))
+    }
+    var accessibilityGranted by remember {
+        mutableStateOf(isAgentAccessibilityEnabled(context))
+    }
+    var accessibilityProtectionEnabled by remember {
+        mutableStateOf(AccessibilityProtectionClient.isEnabled(context))
+    }
+    var accessibilityProtectionPending by remember { mutableStateOf(false) }
+
+    // 关于组：版本信息与更新检查。结果对话框在列表外渲染，状态需要页面级 owner。
+    val appPackageInfo = remember {
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }
+    val appVersionName = appPackageInfo.versionName.orEmpty()
+    val appLocale = context.resources.configuration.locales[0]
+    val traditional = appLocale.script == "Hant" || appLocale.country in setOf("TW", "HK", "MO")
+    val appVersionSummary = PersonalDistribution.versionSummary(appVersionName, appLocale.language, traditional)
+    var showVersionDetails by remember { mutableStateOf(false) }
+    val openUrl: (String) -> Unit = { url ->
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
+    var updateFailure by remember { mutableStateOf<io.github.mangi.eta.data.update.UpdateFailureKind?>(null) }
+    val checkForUpdate: () -> Unit = {
+        if (!checkingUpdate) {
+            checkingUpdate = true
+            coroutineScope.launch {
+                val result = try {
+                    Result.success(withContext(Dispatchers.IO) { AppUpdateChecker.fetchLatest(appVersionName) })
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    checkingUpdate = false
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                val release = result.getOrNull()
+                checkingUpdate = false
+                when {
+                    result.isFailure -> {
+                        updateFailure = io.github.mangi.eta.data.update.UpdateCheckFailure.kind(result.exceptionOrNull()!!)
+                    }
+                    release != null -> availableUpdate = release
+                    else -> Toast.makeText(
+                        context.applicationContext,
+                        PersonalDistribution.noCompatibleRelease(appLocale.language, traditional),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    // Provider / Model 选中状态展示
+    // Keep cold flows stable across recompositions. Provider mapping/sorting belongs off Main;
+    // stopped settings pages should not continue collecting DataStore/Room updates.
+    val providersFlow = remember {
+        ProviderRepository.providersFlow().distinctUntilChanged().flowOn(Dispatchers.Default)
+    }
+    val selectedProviderFlow = remember {
+        RuntimeConfigRepository.selectedProviderIdFlow().distinctUntilChanged()
+    }
+    val selectedModelFlow = remember {
+        RuntimeConfigRepository.selectedModelIdFlow().distinctUntilChanged()
+    }
+    val providers by providersFlow.collectAsStateWithLifecycle(initialValue = ProviderRepository.cachedProviders())
+    val selectedProviderId by selectedProviderFlow.collectAsStateWithLifecycle(initialValue = RuntimeConfigRepository.cachedSelectedProviderId())
+    val selectedModelId by selectedModelFlow.collectAsStateWithLifecycle(initialValue = RuntimeConfigRepository.cachedSelectedModelId())
+    val selectedProvider = remember(providers, selectedProviderId) {
+        providers.find { it.id == selectedProviderId }
+    }
+    val selectedModel = remember(selectedProvider, selectedModelId) {
+        selectedProvider?.models?.find { it.id == selectedModelId }
+    }
+    val providerSummary = selectedProvider?.let { provider ->
+        "${provider.name} / ${selectedModel?.displayName ?: stringResource(R.string.settings_model_not_selected)}"
+    } ?: stringResource(R.string.settings_not_configured)
+
+    // prefs 绑定到 XposedService：service 到达时切换到 RemotePreferences（跨进程提交到
+    // LSPosed 数据库）；未就绪时保持 null，UI 禁止修改。
+    var prefs by remember { mutableStateOf<SharedPreferences?>(null) }
+    val agentPrefs = remember { Prefs.localAgentPreferences() }
+    val pickerState = remember(providers, selectedProviderId, selectedModelId) {
+        AgentModelPickerProjector.project(providers, selectedProviderId, selectedModelId)
+    }
+    val effectivePrimary = remember(providers, pickerState.selectedModel?.id) {
+        providers.enabledModel(pickerState.selectedModel?.id)
+    }
+    val effectiveCapabilities = remember(effectivePrimary) {
+        effectivePrimary?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+    }
+    val effortOptions = remember(effectiveCapabilities) {
+        effectiveCapabilities?.selectableEfforts
+            ?.filter { it != ReasoningEffort.OFF }
+            .orEmpty()
+    }
+    val providerDefaultLabel = stringResource(R.string.conversation_title_settings_reasoning_provider_default)
+    val effortLabels = remember(effortOptions, providerDefaultLabel) {
+        effortOptions.map { effort ->
+            when (effort) {
+                ReasoningEffort.DEFAULT -> providerDefaultLabel
+                else -> effort.displayName
+            }
+        }
+    }
+    val defaultThinkingKey = Prefs.Keys.AGENT_THINKING_ENABLED
+    val defaultThinkingFallback = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(defaultThinkingKey)
+    var defaultThinkingEnabled by remember(agentPrefs) {
+        mutableStateOf(
+            agentPrefs?.getBoolean(defaultThinkingKey, defaultThinkingFallback)
+                ?: enhancementHistory.checked(defaultThinkingKey, defaultThinkingFallback),
+        )
+    }
+    var savedDefaultEffort by remember(agentPrefs) {
+        mutableStateOf(Prefs.defaultReasoningEffort(agentPrefs))
+    }
+    DisposableEffect(agentPrefs) {
+        val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
+            when (key) {
+                defaultThinkingKey -> {
+                    defaultThinkingEnabled = changedPrefs.getBoolean(defaultThinkingKey, defaultThinkingFallback)
+                }
+                Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT -> {
+                    savedDefaultEffort = Prefs.defaultReasoningEffort(changedPrefs)
+                }
+            }
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val effectiveSelectedEffort = remember(effectiveCapabilities, savedDefaultEffort) {
+        effectiveCapabilities?.normalize(savedDefaultEffort) ?: ReasoningEffort.DEFAULT
+    }
+    val selectedEffortIndex = remember(effortOptions, effectiveSelectedEffort) {
+        effortOptions.indexOf(effectiveSelectedEffort).takeIf { it >= 0 } ?: 0
+    }
+    val onDefaultEffortSelect: (Int) -> Unit = { index ->
+        val chosen = effortOptions.getOrNull(index)
+        val targetPrefs = agentPrefs
+        if (chosen != null && targetPrefs != null) {
+            if (putStringSync(targetPrefs, Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT, chosen.wireValue)) {
+                savedDefaultEffort = chosen
+            } else {
+                Toast.makeText(
+                    context.applicationContext,
+                    context.getString(R.string.settings_write_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+    val defaultEffortTitle = stringResource(R.string.settings_default_reasoning_effort)
+    val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
+    val defaultEffortEnabled = agentPrefs != null && defaultThinkingEnabled && effortOptions.size > 1
+    var powerAssistantTarget by remember(prefs) {
+        mutableStateOf(prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget())
+    }
+    var assistantRoleStatus by remember(context) {
+        mutableStateOf(AssistantRoleHelper.queryStatus(context))
+    }
+    var assistantRefreshJob by remember { mutableStateOf<Job?>(null) }
+    val scheduleAssistantRoleRefresh: () -> Unit = {
+        assistantRoleStatus = AssistantRoleHelper.queryStatus(context)
+        assistantRefreshJob?.cancel()
+        assistantRefreshJob = coroutineScope.launch {
+            delay(450L)
+            assistantRoleStatus = AssistantRoleHelper.queryStatus(context)
+        }
+    }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                scheduleAssistantRoleRefresh()
+            }
+        }
+        runCatching {
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor(ModuleConfig.SECURE_ASSISTANT),
+                false,
+                observer,
+            )
+            resolver.registerContentObserver(
+                Settings.Secure.getUriFor(ModuleConfig.SECURE_VOICE_INTERACTION_SERVICE),
+                false,
+                observer,
+            )
+        }
+        onDispose {
+            assistantRefreshJob?.cancel()
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+    val syncPowerTargetAfterManualAssistantChange: (AssistantRoleStatus) -> Unit = { updated ->
+        val targetPrefs = prefs
+        val autoConfigDefault = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.ASSISTANT_AUTO_CONFIG)
+        if (targetPrefs != null &&
+            targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, autoConfigDefault)
+        ) {
+            val mappedTarget = when (updated.owner) {
+                DefaultAssistantOwner.ETA -> PowerAssistantTarget.ETA
+                DefaultAssistantOwner.GEMINI -> PowerAssistantTarget.GEMINI
+                DefaultAssistantOwner.OTHER,
+                DefaultAssistantOwner.NONE -> PowerAssistantTarget.OEM
+            }
+            if (powerAssistantTarget != mappedTarget &&
+                putStringSync(
+                    prefs = targetPrefs,
+                    key = Prefs.Keys.POWER_KEY_ASSISTANT_TARGET,
+                    value = mappedTarget.persistedValue,
+                )
+            ) {
+                powerAssistantTarget = mappedTarget
+                enhancementHistory.recordCommittedTarget(mappedTarget)
+            }
+        }
+    }
+    var ownerBeforeAssistantSettings by remember { mutableStateOf<DefaultAssistantOwner?>(null) }
+    val openAssistantSettings: () -> Unit = {
+        val currentStatus = AssistantRoleHelper.queryStatus(context)
+        assistantRoleStatus = currentStatus
+        if (AssistantRoleHelper.openSystemSettings(context)) {
+            ownerBeforeAssistantSettings = currentStatus.owner
+        } else {
+            Toast.makeText(context, context.getString(R.string.settings_open_assistant_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayGranted = android.provider.Settings.canDrawOverlays(context)
+                accessibilityGranted = isAgentAccessibilityEnabled(context)
+                accessibilityProtectionEnabled =
+                    AccessibilityProtectionClient.isEnabled(context)
+                val updated = AssistantRoleHelper.queryStatus(context)
+                assistantRoleStatus = updated
+                val previousOwner = ownerBeforeAssistantSettings
+                if (previousOwner != null) {
+                    ownerBeforeAssistantSettings = null
+                    if (updated.owner != previousOwner) {
+                        syncPowerTargetAfterManualAssistantChange(updated)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(prefs) {
+        val targetPrefs = prefs ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
+            when (key) {
+                Prefs.Keys.POWER_KEY_ASSISTANT_TARGET,
+                Prefs.Keys.POWER_KEY_TAKEOVER -> {
+                    powerAssistantTarget = Prefs.powerAssistantTarget(changedPrefs)
+                    scheduleAssistantRoleRefresh()
+                }
+                Prefs.Keys.ASSISTANT_AUTO_CONFIG -> {
+                    scheduleAssistantRoleRefresh()
+                }
+            }
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    DisposableEffect(enhancementHistory) {
+        var refreshJob: Job? = null
+        val listener = object : EtaApp.ServiceStateListener {
+            override fun onServiceStateChanged(service: io.github.libxposed.service.XposedService?) {
+                refreshJob?.cancel()
+                refreshJob = coroutineScope.launch {
+                    // Disable stale RemotePreferences immediately, then do Binder/disk work off Main.
+                    prefs = null
+                    val connected = withContext(Dispatchers.IO) {
+                        val remote = Prefs.remotePreferencesForUi(service)
+                        remote?.let(enhancementHistory::captureConnected)
+                        Prefs.reconcileAgentPreferences(service)
+                        remote
+                    }
+                    // withContext checks cancellation: a replaced/disconnected service cannot
+                    // publish an old handle after a slow Binder call returns.
+                    prefs = connected
+                    if (connected != null) hasConnectedFramework = true
+                    withContext(Dispatchers.IO) { RuntimeConfigRepository.ensureDefaults(service) }
+                }
+            }
+        }
+        EtaApp.addServiceStateListener(listener, notifyImmediately = true)
+        onDispose {
+            EtaApp.removeServiceStateListener(listener)
+            refreshJob?.cancel()
+        }
+    }
+    val powerAssistantTargets = PowerAssistantTarget.entries
+    val powerAssistantItems = powerAssistantTargets.map { target ->
+        target.displayName(context)
+    }
+    val onPowerTargetSelect: (Int) -> Unit = { index ->
+        val target = powerAssistantTargets.getOrNull(index)
+        val targetPrefs = prefs
+        if (target != null && targetPrefs != null) {
+            if (putStringSync(
+                    prefs = targetPrefs,
+                    key = Prefs.Keys.POWER_KEY_ASSISTANT_TARGET,
+                    value = target.persistedValue,
+                )
+            ) {
+                // RemotePreferences commit is only a stored Hook target, not evidence
+                // that the OEM power gesture reached or successfully launched Eta.
+                val committedTarget = Prefs.powerAssistantTarget(targetPrefs)
+                powerAssistantTarget = committedTarget
+                if (committedTarget == target) {
+                    enhancementHistory.recordCommittedTarget(committedTarget)
+                    scheduleAssistantRoleRefresh()
+                }
+                Toast.makeText(
+                    context.applicationContext,
+                    if (committedTarget == target) {
+                        "已保存接管目标；默认助理生效不等于电源路由成功。请手动长按电源键验证；若仍打开小布，请检查 LSPosed 的 system 作用域与 Power 日志。"
+                    } else {
+                        context.getString(R.string.settings_write_failed)
+                    },
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else {
+                Toast.makeText(
+                    context.applicationContext,
+                    context.getString(R.string.settings_write_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+    val onAccessibilityProtectionToggle: (Boolean) -> Unit = { enabled ->
+        if (!accessibilityProtectionPending) {
+            accessibilityProtectionPending = true
+            AccessibilityProtectionClient.setEnabled(
+                context = context,
+                enabled = enabled,
+            ) { result ->
+                accessibilityProtectionPending = false
+                accessibilityProtectionEnabled = result.enabled
+                accessibilityGranted = isAgentAccessibilityEnabled(context)
+                val failureMessage = when (result.status) {
+                    AccessibilityProtectionClient.ControlStatus.APPLIED -> null
+                    AccessibilityProtectionClient.ControlStatus.UNAVAILABLE ->
+                        context.getString(R.string.accessibility_protection_unavailable)
+                    AccessibilityProtectionClient.ControlStatus.REJECTED ->
+                        context.getString(R.string.accessibility_protection_rejected)
+                }
+                if (failureMessage != null) {
+                    Toast.makeText(
+                        context.applicationContext,
+                        failureMessage,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    var search by rememberSaveable { mutableStateOf("") }
+    val searchBack: () -> Unit = { if (search.isNotEmpty()) search = "" else onBack() }
+    androidx.activity.compose.BackHandler(enabled = search.isNotEmpty(), onBack = searchBack)
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            val pageColors = CouiPageDefaults.themeColors()
+            val dialogColors = CouiDialogDefaults.themeColors()
+            val expandedTitleSize = MiuixTheme.textStyles.title1.fontSize
+            CouiScaffoldPage(
+                title = stringResource(R.string.ui_set_up_7debf9),
+                onBack = searchBack,
+                expandedTitleStyleTransform = { style ->
+                    if (style.fontSize > expandedTitleSize) style.copy(
+                        fontSize = expandedTitleSize, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal,
+                    ) else style
+                },
+            ) {
+                SettingsSearchField(search) { search = it }
+                if (search.isNotBlank()) {
+                    SettingsSearchResults(search, onNavigate)
+                    CouiPageBottomSpacer()
+                    return@CouiScaffoldPage
+                }
+                SettingsCouiGroup(title = stringResource(R.string.settings_llm_providers)) {
+                    CouiPreference(
+                        title = stringResource(R.string.ui_model_provider_e8c7f5),
+                        summary = providerSummary,
+                        icon = { CleanupIconTile(Icons.Rounded.Cloud, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.ModelProviders) },
+                    )
+                    CouiIconDivider()
+                    SwitchPref(
+                        context = context,
+                        prefs = agentPrefs,
+                        title = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6),
+                        key = Prefs.Keys.AGENT_THINKING_ENABLED,
+                        icon = Icons.Rounded.Psychology,
+                        iconTint = SettingsIconColors.Blue,
+                    )
+                    CouiIconDivider()
+                    if (effortOptions.size > 1) {
+                        CouiDropdownPreference(
+                            title = defaultEffortTitle,
+                            items = effortLabels,
+                            selectedIndex = selectedEffortIndex,
+                            onSelectedIndexChange = onDefaultEffortSelect,
+                            icon = {
+                                CleanupIconTile(
+                                    icon = Icons.Rounded.Tune,
+                                    tint = SettingsIconColors.Blue,
+                                    enabled = defaultEffortEnabled,
+                                )
+                            },
+                            enabled = defaultEffortEnabled,
+                        )
+                    } else {
+                        CouiPreference(
+                            title = defaultEffortTitle,
+                            summary = defaultEffortUnsupported,
+                            icon = {
+                                CleanupIconTile(
+                                    icon = Icons.Rounded.Tune,
+                                    tint = SettingsIconColors.Blue,
+                                    enabled = false,
+                                )
+                            },
+                            enabled = false,
+                            showChevron = false,
+                        )
+                    }
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.cleanup_prompts_extensions)) {
+                    CleanupSettingsRow(CleanupSettingsEntry(R.string.prompt_studio_title, AppRoute.PromptStudio, Icons.Rounded.Code, SettingsIconColors.Orange), onNavigate)
+                    CouiIconDivider()
+                    SwitchPref(
+                        context = context,
+                        prefs = agentPrefs,
+                        title = stringResource(R.string.settings_auto_compaction),
+                        key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
+                        icon = Icons.Rounded.Layers,
+                        iconTint = SettingsIconColors.Blue,
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.conversation_title_settings_title),
+                        icon = { CleanupIconTile(Icons.Rounded.AutoAwesome, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_memory_b55ff5),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.AutoMirrored.Rounded.MenuBook,
+                                SettingsIconColors.Orange,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.Memory) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = "Subagent",
+                        icon = { CleanupIconTile(Icons.Rounded.Hub, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.Subagents) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.route_skills),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.ImportContacts,
+                                SettingsIconColors.Green,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.Skills) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.route_mcp_servers),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.AccountTree,
+                                SettingsIconColors.Blue,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.McpServers) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = "角色",
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.SportsBar,
+                                SettingsIconColors.Orange,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.Characters) },
+                    )
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.ui_tool_a72ef1)) {
+                    CouiPreference(
+                        title = stringResource(R.string.compact_tools_title),
+                        icon = { CleanupIconTile(Icons.Rounded.Dashboard, SettingsIconColors.Green) },
+                        onClick = { onNavigate(AppRoute.Tools) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.web_tools_settings_title),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.TravelExplore,
+                                SettingsIconColors.Blue,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.WebToolsSettings) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_linux_tool_environment_314d22),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.Inventory2,
+                                SettingsIconColors.Orange,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.LinuxEnvironment) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.capability_enhancements),
+                        icon = { CleanupIconTile(Icons.Rounded.Security, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.SystemEnhance) },
+                    )
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.ui_system_assistant_takes_over_f46043)) {
+                    CouiPreference(
+                        title = stringResource(R.string.ui_eta_system_assistant_003e9b),
+                        value = assistantRoleStatus.displayValue(),
+                        valueColor = if (assistantRoleStatus.isDefaultAssistant) {
+                            StatusSuccess
+                        } else {
+                            pageColors.summary
+                        },
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.SupportAgent,
+                                SettingsIconColors.Green,
+                            )
+                        },
+                        onClick = openAssistantSettings,
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.assistant_overlay_settings_title),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.ChatBubble,
+                                SettingsIconColors.Blue,
+                            )
+                        },
+                        onClick = { onNavigate(AppRoute.AssistantOverlaySettings) },
+                    )
+                    if (prefs != null || hasConnectedFramework) {
+                        CouiIconDivider()
+                        CouiDropdownPreference(
+                            title = stringResource(R.string.ui_long_press_the_power_button_1958d0),
+                            items = powerAssistantItems,
+                            selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
+                            onSelectedIndexChange = onPowerTargetSelect,
+                            icon = {
+                                CleanupIconTile(
+                                    icon = Icons.Rounded.PowerSettingsNew,
+                                    tint = SettingsIconColors.Yellow,
+                                    enabled = prefs != null,
+                                )
+                            },
+                            enabled = prefs != null,
+                        )
+                        CouiIconDivider()
+                        SwitchPref(
+                            context = context,
+                            prefs = prefs,
+                            title = stringResource(R.string.ui_automatically_set_default_assistant_f86963),
+                            key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
+                            icon = Icons.Rounded.Settings,
+                            iconTint = SettingsIconColors.Green,
+                        )
+                    }
+                }
+
+                if (prefs != null || hasConnectedFramework) {
+                    SettingsCouiGroup(title = stringResource(R.string.ui_search_in_one_turn_179584)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = prefs,
+                            title = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117),
+                            key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
+                            icon = Icons.Rounded.SwipeUp,
+                            iconTint = SettingsIconColors.Blue,
+                        )
+                        CouiIconDivider()
+                        SwitchPref(
+                            context = context,
+                            prefs = prefs,
+                            title = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a),
+                            key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
+                            icon = Icons.Rounded.TouchApp,
+                            iconTint = SettingsIconColors.Blue,
+                        )
+                    }
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.settings_general)) {
+                    SwitchPref(
+                        context = context,
+                        prefs = agentPrefs,
+                        title = stringResource(R.string.settings_keep_screen_on),
+                        key = Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED,
+                        icon = Icons.Rounded.BrightnessHigh,
+                        iconTint = SettingsIconColors.Orange,
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.appearance_title),
+                        icon = { CleanupIconTile(Icons.Rounded.Palette, SettingsIconColors.Orange) },
+                        onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.rich_reply_samples_title),
+                        icon = { CleanupIconTile(Icons.Rounded.Code, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.RichReplySamples) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.speech_settings_title),
+                        icon = { CleanupIconTile(Icons.Rounded.Mic, SettingsIconColors.Blue) },
+                        onClick = { onNavigate(AppRoute.SpeechSettings) },
+                    )
+                    CouiIconDivider()
+                    LanguagePreference(
+                        startAction = {
+                            CleanupIconTile(Icons.Rounded.Language, SettingsIconColors.Blue)
+                        },
+                    )
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.ui_permissions_560165)) {
+                    CouiPreference(
+                        title = stringResource(R.string.ui_floating_window_permissions_076b77),
+                        value = stringResource(
+                            if (overlayGranted) R.string.status_authorized else R.string.status_unauthorized,
+                        ),
+                        valueColor = if (overlayGranted) pageColors.summary else dialogColors.destructive,
+                        icon = { CleanupIconTile(Icons.Rounded.Layers, SettingsIconColors.Blue) },
+                        onClick = { OverlayPermissionNavigation.open(context) },
+                    )
+                    CouiIconDivider()
+                    val accEnabled = accessibilityGranted || AgentAccessibilityService.isAvailable()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_accessibility_enhancement_tools_8fd257),
+                        value = stringResource(
+                            if (accEnabled) R.string.status_enabled else R.string.status_disabled,
+                        ),
+                        valueColor = if (accEnabled) pageColors.summary else pageColors.accent,
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.AccessibilityNew,
+                                SettingsIconColors.Blue,
+                            )
+                        },
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            }
+                        },
+                    )
+                    if (prefs != null || hasConnectedFramework) {
+                        CouiIconDivider()
+                        CouiSwitchPreference(
+                            title = stringResource(R.string.ui_enforce_accessibility_55e838),
+                            checked = accessibilityProtectionEnabled,
+                            onCheckedChange = onAccessibilityProtectionToggle,
+                            icon = {
+                                CleanupIconTile(
+                                    icon = Icons.Rounded.VerifiedUser,
+                                    tint = SettingsIconColors.Blue,
+                                    enabled = prefs != null && !accessibilityProtectionPending,
+                                )
+                            },
+                            enabled = prefs != null && !accessibilityProtectionPending,
+                        )
+                    }
+                }
+
+                if (prefs != null || hasConnectedFramework) {
+                    SettingsCouiGroup(title = stringResource(R.string.ui_xiaobu_xiaoai_compatible_entrance_ae918a)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = prefs,
+                            title = stringResource(R.string.ui_enable_vendor_assistant_custom_models_c8e465),
+                            key = Prefs.Keys.AGENT_CUSTOM_MODEL,
+                            icon = Icons.Rounded.Cloud,
+                            iconTint = SettingsIconColors.Blue,
+                        )
+                        CouiIconDivider()
+                        SwitchPref(
+                            context = context,
+                            prefs = prefs,
+                            title = stringResource(R.string.ui_only_take_over_with_agent_prefix_d17556),
+                            key = Prefs.Keys.AGENT_REQUIRE_PREFIX,
+                            icon = Icons.Rounded.FilterAlt,
+                            iconTint = SettingsIconColors.Blue,
+                        )
+                    }
+                }
+
+
+                CleanupSettingsGroups().forEach { section ->
+                    SettingsCouiGroup(title = stringResource(section.title)) {
+                        CleanupSettingsRows(section.entries, onNavigate)
+                    }
+                }
+
+                SettingsCouiGroup(title = stringResource(R.string.ui_about_bed172)) {
+                    CouiPreference(
+                        title = stringResource(R.string.ui_about_version_title),
+                        summary = appVersionSummary,
+                        icon = { CleanupIconTile(Icons.Rounded.Info, SettingsIconColors.Blue) },
+                        onClick = { showVersionDetails = true },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_about_update_title),
+                        summary = if (checkingUpdate) {
+                            stringResource(R.string.ui_about_update_checking)
+                        } else {
+                            null
+                        },
+                        icon = {
+                            CleanupIconTile(
+                                icon = Icons.Rounded.SystemUpdate,
+                                tint = SettingsIconColors.Green,
+                                enabled = !checkingUpdate,
+                            )
+                        },
+                        enabled = !checkingUpdate,
+                        onClick = checkForUpdate,
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_about_feedback_title),
+                        icon = {
+                            CleanupIconTile(
+                                Icons.Rounded.BugReport,
+                                SettingsIconColors.Orange,
+                            )
+                        },
+                        onClick = { openUrl(PersonalDistribution.FEEDBACK_URL) },
+                    )
+                    CouiIconDivider()
+                    CouiPreference(
+                        title = stringResource(R.string.ui_about_github_star_title),
+                        summary = stringResource(R.string.personal_source_scope),
+                        icon = { CleanupIconTile(Icons.Rounded.Code, SettingsIconColors.Blue) },
+                        onClick = { openUrl(PersonalDistribution.REPOSITORY_URL) },
+                    )
+                }
+
+                CouiPageBottomSpacer()
+            }
+        }
+
+        AppearanceUiStyle.MIUIX -> {
+            MiuixScaffoldPage(
+                title = stringResource(R.string.ui_set_up_7debf9),
+                onBack = searchBack,
+            ) {
+                item(key = "search_field") { SettingsSearchField(search) { search = it } }
+                if (search.isNotBlank()) {
+                    item(key = "search_results") { SettingsSearchResults(search, onNavigate) }
+                    return@MiuixScaffoldPage
+                }
+                item(key = "section_agent") {
+                    SmallTitle(stringResource(R.string.settings_llm_providers))
+                    SettingsGroupCard {
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_model_provider_e8c7f5),
+                            summary = providerSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Cloud) },
+                            onClick = { onNavigate(AppRoute.ModelProviders) },
+                        )
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6),
+                            key = Prefs.Keys.AGENT_THINKING_ENABLED,
+                            icon = Icons.Rounded.Psychology,
+                        )
+                        if (effortOptions.size > 1) {
+                            OverlayDropdownPreference(
+                                title = defaultEffortTitle,
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                enabled = defaultEffortEnabled,
+                                onSelectedIndexChange = onDefaultEffortSelect,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.Tune,
+                                        enabled = defaultEffortEnabled,
+                                    )
+                                },
+                            )
+                        } else {
+                            BasicComponent(
+                                title = defaultEffortTitle,
+                                summary = defaultEffortUnsupported,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.Tune,
+                                        enabled = false,
+                                    )
+                                },
+                                enabled = false,
+                            )
+                        }
+                    }
+                }
+
+                item(key = "section_context_extensions") {
+                    SmallTitle(stringResource(R.string.cleanup_prompts_extensions))
+                    SettingsGroupCard {
+                        CleanupSettingsRow(CleanupSettingsEntry(R.string.prompt_studio_title, AppRoute.PromptStudio, Icons.Rounded.Code, SettingsIconColors.Orange), onNavigate)
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = stringResource(R.string.settings_auto_compaction),
+                            key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
+                            icon = Icons.Rounded.Layers,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.conversation_title_settings_title),
+                            startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
+                            onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_memory_b55ff5),
+                            startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.MenuBook) },
+                            onClick = { onNavigate(AppRoute.Memory) },
+                        )
+                        ArrowPreference(
+                            title = "Subagent",
+                            startAction = { SettingsIcon(Icons.Rounded.Hub) },
+                            onClick = { onNavigate(AppRoute.Subagents) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.route_skills),
+                            startAction = { SettingsIcon(Icons.Rounded.ImportContacts) },
+                            onClick = { onNavigate(AppRoute.Skills) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.route_mcp_servers),
+                            startAction = { SettingsIcon(Icons.Rounded.AccountTree) },
+                            onClick = { onNavigate(AppRoute.McpServers) },
+                        )
+                        ArrowPreference(
+                            title = "角色",
+                            startAction = { SettingsIcon(Icons.Rounded.SportsBar) },
+                            onClick = { onNavigate(AppRoute.Characters) },
+                        )
+                    }
+                }
+
+                item(key = "section_tools") {
+                    SmallTitle(stringResource(R.string.ui_tool_a72ef1))
+                    SettingsGroupCard {
+                        ArrowPreference(
+                            title = stringResource(R.string.compact_tools_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
+                            onClick = { onNavigate(AppRoute.Tools) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.web_tools_settings_title),
+                            startAction = { SettingsIcon(Icons.Rounded.TravelExplore) },
+                            onClick = { onNavigate(AppRoute.WebToolsSettings) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_linux_tool_environment_314d22),
+                            startAction = { SettingsIcon(Icons.Rounded.Inventory2) },
+                            onClick = { onNavigate(AppRoute.LinuxEnvironment) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.capability_enhancements),
+                            startAction = { SettingsIcon(Icons.Rounded.Security) },
+                            onClick = { onNavigate(AppRoute.SystemEnhance) },
+                        )
+                    }
+                }
+
+                item(key = "section_assistant_takeover") {
+                    SmallTitle(stringResource(R.string.ui_system_assistant_takes_over_f46043))
+                    SettingsGroupCard {
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_eta_system_assistant_003e9b),
+                            startAction = { SettingsIcon(Icons.Rounded.SupportAgent) },
+                            endActions = {
+                                Text(
+                                    text = assistantRoleStatus.displayValue(),
+                                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                    color = if (assistantRoleStatus.isDefaultAssistant) {
+                                        StatusSuccess
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                                    },
+                                )
+                            },
+                            onClick = openAssistantSettings,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.assistant_overlay_settings_title),
+                            startAction = { SettingsIcon(Icons.Rounded.ChatBubble) },
+                            onClick = { onNavigate(AppRoute.AssistantOverlaySettings) },
+                        )
+                        if (prefs != null || hasConnectedFramework) {
+                            OverlayDropdownPreference(
+                                title = stringResource(R.string.ui_long_press_the_power_button_1958d0),
+                                items = powerAssistantItems,
+                                selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
+                                onSelectedIndexChange = onPowerTargetSelect,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.PowerSettingsNew,
+                                        enabled = prefs != null,
+                                    )
+                                },
+                                enabled = prefs != null,
+                            )
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = stringResource(R.string.ui_automatically_set_default_assistant_f86963),
+                                key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
+                                icon = Icons.Rounded.Settings,
+                            )
+                        }
+                    }
+                }
+
+                if (prefs != null || hasConnectedFramework) {
+                    item(key = "section_circle_to_search") {
+                        SmallTitle(stringResource(R.string.ui_search_in_one_turn_179584))
+                        SettingsGroupCard {
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117),
+                                key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
+                                icon = Icons.Rounded.SwipeUp,
+                            )
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a),
+                                key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
+                                icon = Icons.Rounded.TouchApp,
+                            )
+                        }
+                    }
+                }
+
+                item(key = "section_general") {
+                    SmallTitle(stringResource(R.string.settings_general))
+                    SettingsGroupCard {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = stringResource(R.string.settings_keep_screen_on),
+                            key = Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED,
+                            icon = Icons.Rounded.BrightnessHigh,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.appearance_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Palette) },
+                            onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.rich_reply_samples_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Code) },
+                            onClick = { onNavigate(AppRoute.RichReplySamples) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.speech_settings_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Mic) },
+                            onClick = { onNavigate(AppRoute.SpeechSettings) },
+                        )
+                        LanguagePreference(
+                            startAction = { SettingsIcon(Icons.Rounded.Language) },
+                        )
+                    }
+                }
+
+                item(key = "section_permissions") {
+                    SmallTitle(stringResource(R.string.ui_permissions_560165))
+                    SettingsGroupCard {
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_floating_window_permissions_076b77),
+                            startAction = { SettingsIcon(Icons.Rounded.Layers) },
+                            endActions = {
+                                Text(
+                                    text = stringResource(
+                                        if (overlayGranted) R.string.status_authorized else R.string.status_unauthorized,
+                                    ),
+                                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                    color = if (overlayGranted) {
+                                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                                    } else {
+                                        MiuixTheme.colorScheme.error
+                                    },
+                                )
+                            },
+                            onClick = { OverlayPermissionNavigation.open(context) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_accessibility_enhancement_tools_8fd257),
+                            startAction = { SettingsIcon(Icons.Rounded.AccessibilityNew) },
+                            endActions = {
+                                val enabled = accessibilityGranted || AgentAccessibilityService.isAvailable()
+                                Text(
+                                    text = stringResource(
+                                        if (enabled) R.string.status_enabled else R.string.status_disabled,
+                                    ),
+                                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                    color = if (enabled) {
+                                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                                    } else {
+                                        MiuixTheme.colorScheme.primary
+                                    },
+                                )
+                            },
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                                    )
+                                }
+                            },
+                        )
+                        if (prefs != null || hasConnectedFramework) {
+                            SwitchPreference(
+                                title = stringResource(R.string.ui_enforce_accessibility_55e838),
+                                checked = accessibilityProtectionEnabled,
+                                onCheckedChange = onAccessibilityProtectionToggle,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.VerifiedUser,
+                                        enabled = prefs != null && !accessibilityProtectionPending,
+                                    )
+                                },
+                                enabled = prefs != null && !accessibilityProtectionPending,
+                            )
+                        }
+                    }
+                }
+
+                if (prefs != null || hasConnectedFramework) {
+                    item(key = "section_oem_assistant_compatibility") {
+                        SmallTitle(stringResource(R.string.ui_xiaobu_xiaoai_compatible_entrance_ae918a))
+                        SettingsGroupCard {
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = stringResource(R.string.ui_enable_vendor_assistant_custom_models_c8e465),
+                                key = Prefs.Keys.AGENT_CUSTOM_MODEL,
+                                icon = Icons.Rounded.Cloud,
+                                iconTint = SettingsIconColors.Blue,
+                            )
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = stringResource(R.string.ui_only_take_over_with_agent_prefix_d17556),
+                                key = Prefs.Keys.AGENT_REQUIRE_PREFIX,
+                                icon = Icons.Rounded.FilterAlt,
+                                iconTint = SettingsIconColors.Blue,
+                            )
+                        }
+                    }
+                }
+
+
+                CleanupSettingsGroups().forEach { section ->
+                    item(key = "cleanup_${section.title}") {
+                        SmallTitle(stringResource(section.title))
+                        SettingsGroupCard { CleanupSettingsRows(section.entries, onNavigate) }
+                    }
+                }
+
+                item(key = "section_about") {
+                    SmallTitle(stringResource(R.string.ui_about_bed172))
+                    SettingsGroupCard {
+                        BasicComponent(
+                            title = stringResource(R.string.ui_about_version_title),
+                            summary = appVersionSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Info) },
+                            onClick = { showVersionDetails = true },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_about_update_title),
+                            summary = if (checkingUpdate) {
+                                stringResource(R.string.ui_about_update_checking)
+                            } else {
+                                null
+                            },
+                            startAction = {
+                                SettingsIcon(
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    enabled = !checkingUpdate,
+                                )
+                            },
+                            enabled = !checkingUpdate,
+                            onClick = checkForUpdate,
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_about_feedback_title),
+                            startAction = { SettingsIcon(Icons.Rounded.BugReport) },
+                            onClick = { openUrl(PersonalDistribution.FEEDBACK_URL) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.ui_about_github_star_title),
+                            summary = stringResource(R.string.personal_source_scope),
+                            startAction = { SettingsIcon(Icons.Rounded.Code) },
+                            onClick = { openUrl(PersonalDistribution.REPOSITORY_URL) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showVersionDetails) {
+        SelectionCopyDialog(
+            text = PersonalDistribution.buildDetails(
+                appVersionName, appPackageInfo.longVersionCode,
+                io.github.mangi.eta.BuildConfig.SOURCE_REVISION,
+                io.github.mangi.eta.BuildConfig.SOURCE_TREE_STATE,
+            ),
+            onDismiss = { showVersionDetails = false },
+        )
+    }
+
+    updateFailure?.let { failure ->
+        val detail = when (failure) {
+            io.github.mangi.eta.data.update.UpdateFailureKind.RATE_LIMIT -> R.string.refine_update_rate_limit
+            io.github.mangi.eta.data.update.UpdateFailureKind.DNS -> R.string.refine_update_dns
+            io.github.mangi.eta.data.update.UpdateFailureKind.TLS -> R.string.refine_update_tls
+            io.github.mangi.eta.data.update.UpdateFailureKind.TIMEOUT -> R.string.refine_update_timeout
+            io.github.mangi.eta.data.update.UpdateFailureKind.HTTP -> R.string.refine_update_http
+            io.github.mangi.eta.data.update.UpdateFailureKind.INVALID_RESPONSE -> R.string.refine_update_response
+            else -> R.string.refine_update_network
+        }
+        io.github.mangi.eta.ui.components.EtaReadOnlyDialog(
+            title = stringResource(R.string.ui_update_check_failed),
+            copyAllText = stringResource(R.string.refine_open_releases),
+            onDismissRequest = { updateFailure = null },
+            onCopyAll = { updateFailure = null; openUrl(PersonalDistribution.RELEASES_URL) },
+        ) { Text(stringResource(detail), color = MiuixTheme.colorScheme.onSurface) }
+    }
+
+    availableUpdate?.let { update ->
+        when (LocalUiStyle.current) {
+            AppearanceUiStyle.COUI -> {
+                CouiConfirmDialog(
+                    visible = true,
+                    title = stringResource(R.string.ui_update_available_title),
+                    message = stringResource(R.string.ui_update_available_message, update.version, appVersionSummary),
+                    confirmText = stringResource(R.string.ui_update_go_download),
+                    onConfirm = {
+                        availableUpdate = null
+                        openUrl(update.url)
+                    },
+                    onDismissRequest = { availableUpdate = null },
+                )
+            }
+            AppearanceUiStyle.MIUIX -> {
+                WindowDialog(
+                    show = true,
+                    title = stringResource(R.string.ui_update_available_title),
+                    summary = stringResource(R.string.ui_update_available_message, update.version, appVersionSummary),
+                    onDismissRequest = { availableUpdate = null },
+                ) {
+                    MiuixDialogActions(
+                        confirmText = stringResource(R.string.ui_update_go_download),
+                        onCancel = { availableUpdate = null },
+                        onConfirm = {
+                            availableUpdate = null
+                            openUrl(update.url)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCouiGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    SmallTitle(title)
+    Group {
+        val column = this
+        CompositionLocalProvider(LocalMatchMiuixSettingsTypography provides true) { content(column) }
+    }
+}
+
+@Composable
+private fun AssistantRoleStatus.displayValue(): String = when (owner) {
+    DefaultAssistantOwner.ETA -> stringResource(R.string.app_name)
+    DefaultAssistantOwner.GEMINI -> "Gemini"
+    DefaultAssistantOwner.OTHER -> ownerLabel ?: stringResource(R.string.assistant_role_status_other)
+    DefaultAssistantOwner.NONE -> stringResource(R.string.assistant_role_status_unset)
+}
+
+@Composable
+internal fun SwitchPref(
+    context: Context,
+    prefs: SharedPreferences?,
+    title: String,
+    summary: String? = null,
+    key: String,
+    icon: ImageVector,
+    iconTint: Color = settingsIconTint(icon),
+) {
+    val enabled = prefs != null
+    val history = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
+    val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
+    var checked by remember(prefs, key) {
+        mutableStateOf(prefs?.getBoolean(key, default) ?: history.checked(key, default))
+    }
+    DisposableEffect(prefs, key) {
+        val targetPrefs = prefs ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, changedKey ->
+            if (changedKey == key) {
+                checked = changedPrefs.getBoolean(key, default)
+            }
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val onToggle: (Boolean) -> Unit = { value ->
+        val targetPrefs = prefs
+        if (targetPrefs != null) {
+            if (putBooleanSync(targetPrefs, key, value)) {
+                checked = value
+                history.recordCommittedBoolean(key, value)
+                if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
+                    Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                }
+            } else {
+                Toast.makeText(
+                    context.applicationContext,
+                    context.getString(R.string.settings_write_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    when (LocalUiStyle.current) {
+        AppearanceUiStyle.COUI -> {
+            CouiSwitchPreference(
+                title = title,
+                summary = summary,
+                checked = checked,
+                onCheckedChange = onToggle,
+                icon = { CleanupIconTile(icon = icon, tint = iconTint, enabled = enabled) },
+                enabled = enabled,
+            )
+        }
+        AppearanceUiStyle.MIUIX -> {
+            SwitchPreference(
+                title = title,
+                summary = summary,
+                checked = checked,
+                onCheckedChange = onToggle,
+                startAction = {
+                    SettingsIcon(icon = icon, enabled = enabled, tint = iconTint)
+                },
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+private fun putBooleanSync(
+    prefs: SharedPreferences,
+    key: String,
+    value: Boolean,
+): Boolean =
+    runCatching { prefs.edit().putBoolean(key, value).commit() }.getOrDefault(false)
+
+private fun putStringSync(
+    prefs: SharedPreferences,
+    key: String,
+    value: String,
+): Boolean =
+    runCatching { prefs.edit().putString(key, value).commit() }.getOrDefault(false)
+
+private fun PowerAssistantTarget.displayName(context: Context): String =
+    when (this) {
+        PowerAssistantTarget.OEM -> context.getString(R.string.power_assistant_system_default)
+        PowerAssistantTarget.GEMINI -> "Gemini"
+        PowerAssistantTarget.ETA -> context.getString(R.string.app_name)
+    }
+
+private fun isAgentAccessibilityEnabled(context: Context): Boolean {
+    val expected = ComponentName(
+        context,
+        AgentAccessibilityService::class.java,
+    ).flattenToString()
+    val enabledServices = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+    ).orEmpty()
+    return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+}
+
+@Composable
+internal fun FluidNotificationSettings(pinned: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settingsFlow = remember { SettingsDataStore.settingsFlow().distinctUntilChanged() }
+    val loadedSettings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val current = loadedSettings ?: return
+    val change: (Boolean, Boolean) -> Unit = { pinned, value ->
+        scope.launch {
+            try {
+                SettingsDataStore.updateSettings {
+                    if (pinned) it.copy(overlayFluidPinned = value) else it.copy(overlayFluidDowngrade = value)
+                }
+                // Update the in-process notification policy only after persistence
+                // succeeds, so failed writes cannot silently alter the live policy.
+                if (!pinned) {
+                    io.github.mangi.eta.agent.runtime.FluidNotificationPolicy.set(value)
+                    io.github.mangi.eta.agent.runtime.RunProgressNotifier.refreshFluidPolicy(context, current.overlayFluidPinned)
+                }
+                runCatching {
+                    context.startService(Intent(context, io.github.mangi.eta.agent.runtime.AgentRuntimeService::class.java)
+                        .setAction(io.github.mangi.eta.agent.runtime.AgentRuntimeService.ACTION_REFRESH_FLUID))
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Toast.makeText(context, R.string.settings_write_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    run {
+        val title = stringResource(if (pinned) R.string.cleanup_fluid_idle else R.string.cleanup_fluid_running)
+        val summary = stringResource(if (pinned) R.string.cleanup_fluid_idle_summary else R.string.cleanup_fluid_running_summary)
+        // The task-facing switch is positive; the stored field is the existing inverse downgrade policy.
+        val checked = if (pinned) current.overlayFluidPinned else !current.overlayFluidDowngrade
+        val onChange: (Boolean) -> Unit = { change(pinned, if (pinned) it else !it) }
+        if (LocalUiStyle.current == AppearanceUiStyle.COUI) {
+            CouiSwitchPreference(title = title, summary = summary, checked = checked,
+                icon = { CleanupIconTile(Icons.Rounded.Cloud, SettingsIconColors.Blue) },
+                onCheckedChange = onChange)
+        } else {
+            SwitchPreference(title = title, summary = summary, checked = checked,
+                startAction = { SettingsIcon(Icons.Rounded.Cloud) },
+                onCheckedChange = onChange)
+        }
+    }
+}
