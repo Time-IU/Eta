@@ -1,6 +1,17 @@
 <resources>
     <string name="locked_wake_direct_answers">锁屏直接问答</string>
-    <string name="locked_wake_direct_answers_summary">仅将本句提问发送至已配置的模型。旁人可能提问，也可能看到或听到回复。敏感操作需解锁。</string>
+    <string name="locked_wake_direct_answers_summary">日常知识、计算、写作等仅向已配置的模型发送当次问题，不带历史、记忆或工具。旁人可能听到回复。</string>
     <string name="locked_weather_title">锁屏天气查询</string>
-    <string name="locked_weather_summary">仅查询本地天气时，将最近位置取整到 0.1° 后发送至 Open-Meteo，不发送提问内容。</string>
+    <string name="locked_weather_summary">查询本地天气时，将最近位置取整到 0.1° 后发送至 Open-Meteo，不发送提问内容。关闭技能或撤销定位权限不能收回已经发送的数据。</string>
+    <string name="locked_skills_title">锁屏技能</string>
+    <string name="locked_skills_note">需开启锁屏监听、本地识别并设为系统助理。按下方开关直接处理。开启声纹时每段均需验证；关闭后旁人也可能执行已开启的技能。关键设置和 Root 仍需解锁。</string>
+    <string name="locked_skill_time">查询时间</string>
+    <string name="locked_skill_date">查询日期和星期</string>
+    <string name="locked_skill_alarm">创建一次性闹钟</string>
+    <string name="locked_skill_alarm_reason">暂不可用：须确认唤醒词和指令均通过声纹验证，且能在不打开时钟界面的情况下创建并回读核实新闹钟。</string>
+    <string name="locked_skill_timer">启动计时器</string>
+    <string name="locked_skill_timer_reason">暂不可用：没有可靠的锁屏计时器接口。</string>
+    <string name="locked_skill_todo">待办与定时提醒</string>
+    <string name="locked_skill_todo_reason">暂不可用：锁屏待办功能暂缓。</string>
+    <string name="locked_skill_weather_source">%1$s\n来源：Open-Meteo</string>
 </resources>

@@ -29,6 +29,7 @@ internal class AgentExecutionService : Service() {
     }
     private val owner = ownerSequence.incrementAndGet()
     @Volatile private var foregroundActive = false
+    @Volatile private var generation = 0L
     private var retiring = false
     @Volatile private var startRejected = false
 
@@ -51,6 +52,7 @@ internal class AgentExecutionService : Service() {
             foregroundActive = true
         } catch (failure: RuntimeException) {
             startRejected = true
+            RunProgressNotifier.refresh()
             AndroidAgentLogger.warn("Execution service foreground failed: type=${failure.safeLogType()}")
             stopTasks(startFailed = true)
         }
@@ -70,7 +72,10 @@ internal class AgentExecutionService : Service() {
 
     override fun onDestroy() {
         val wasCurrent = instance === this
-        if (wasCurrent) instance = null
+        if (wasCurrent) {
+            instance = null
+            RunProgressNotifier.refresh()
+        }
         foregroundActive = false
         retiring = true
         // Drain a notify already inside Binder before final cleanup. Never remove a successor's
@@ -96,6 +101,7 @@ internal class AgentExecutionService : Service() {
 
     private fun refreshNotification() {
         if (retiring) return
+        val revision = ++generation
         if (leases.count() == 0) {
             // Fence all in-flight ordinary notify calls BEFORE removing the foreground notice.
             // While retiring, new starts only update lease/state; the continuation rechecks them.
@@ -109,6 +115,7 @@ internal class AgentExecutionService : Service() {
                         // Required FGS lifecycle remains on main, not an ordinary queued cancel.
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
+                        RunProgressNotifier.refresh()
                     } else {
                         refreshNotification()
                     }
@@ -117,7 +124,7 @@ internal class AgentExecutionService : Service() {
         } else if (foregroundActive) {
             val snapshot = notification()
             notificationWork.publish(NOTIFICATION_ID) {
-                if (instance === this && foregroundActive) {
+                if (instance === this && foregroundActive && generation == revision) {
                     val manager = getSystemService(NotificationManager::class.java)
                     manager.notify(NOTIFICATION_ID, snapshot)
                 }
@@ -126,9 +133,11 @@ internal class AgentExecutionService : Service() {
     }
 
     private fun notification(): Notification {
-        val status = runStatus
-        val conversationIdSnapshot = currentConversationId
-        val archivedSourceSnapshot = currentArchivedSource
+        // Start, lease refreshes, policy changes and progress all render the same owner.
+        RunProgressNotifier.foregroundNotification(NOTIFICATION_ID, CHANNEL, suppressLiveUpdate)?.let { return it }
+        val status = if (progressRunId == null) runStatus else null
+        val conversationIdSnapshot = if (progressRunId == null) currentConversationId else ""
+        val archivedSourceSnapshot = if (progressRunId == null) currentArchivedSource else ""
         val archivedKeySnapshot = currentArchivedKey
         val startedAtSnapshot = currentStartedAtEpochMs
 
@@ -222,6 +231,7 @@ internal class AgentExecutionService : Service() {
         private val ownerSequence = AtomicLong()
         private val mainHandler = Handler(Looper.getMainLooper())
         @Volatile private var instance: AgentExecutionService? = null
+        private var progressRunId: String? = null
         private var runStatus: AgentOverlayStatus? = null
         private var activeRunCount = 0
         private var currentConversationId: String = ""
@@ -245,8 +255,10 @@ internal class AgentExecutionService : Service() {
             startedAtEpochMs: Long = 0L,
             suppressLiveUpdate: Boolean = false,
             cpuActiveRunCount: Int = activeRunCount,
+            progressRunId: String? = null,
         ) {
             mainHandler.post {
+                this.progressRunId = progressRunId
                 runStatus = status
                 this.activeRunCount = activeRunCount
                 currentConversationId = conversationId
@@ -258,13 +270,20 @@ internal class AgentExecutionService : Service() {
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
                 val headline = executionHeadline(context, status, count)
                 val signature = listOf(
-                    headline, conversationId, archivedSource, archivedKey, count, status?.let { instance?.run { it.shortText() } },
+                    progressRunId, headline, conversationId, archivedSource, archivedKey, count, status?.let { instance?.run { it.shortText() } },
                     startedAtEpochMs, suppressLiveUpdate, LinuxInstallRunner.busy,
                 ).joinToString("|")
                 if (signature == publishedSignature) return@post
                 publishedSignature = signature
                 instance?.takeIf { it.foregroundActive }?.refreshNotification()
             }
+        }
+
+        /** Main looper only. A bound-only run still needs its own ordinary notification. */
+        fun refreshProgress(): Boolean {
+            val service = instance?.takeIf { it.foregroundActive } ?: return false
+            service.refreshNotification()
+            return true
         }
 
         fun refreshBranding() {

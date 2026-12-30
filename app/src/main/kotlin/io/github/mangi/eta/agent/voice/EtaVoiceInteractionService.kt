@@ -33,7 +33,9 @@ class EtaVoiceInteractionService : VoiceInteractionService() {
             runCatching {
                 startActivity(Intent(this@EtaVoiceInteractionService, EtaLockedWakeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(EXTRA_WAKE_MODE, mode.name))
+                    .putExtra(EXTRA_WAKE_MODE, mode.name)
+                    .putExtra(EXTRA_WAKE_REFERENCE, intent.getStringExtra(EXTRA_WAKE_REFERENCE))
+                    .putExtra(EXTRA_LOCKED_TODO_PROOF, intent.getStringExtra(EXTRA_LOCKED_TODO_PROOF)))
             }.onFailure { AndroidAgentLogger.warn("Eta wake lock-screen launch rejected: ${it.safeLogType()}") }
         }
     }

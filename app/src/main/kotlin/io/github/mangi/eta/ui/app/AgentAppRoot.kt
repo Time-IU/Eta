@@ -1195,7 +1195,11 @@ fun AgentAppRoot(
                         SpeechRecognitionScreen(
                             onBack = ::popRoute,
                             onOpenOss = { pushRoute(AppRoute.SpeechOss) },
+                            onOpenLockedSkills = { pushRoute(AppRoute.LockedWakeSkills) },
                         )
+                    }
+                    entry<AppRoute.LockedWakeSkills> {
+                        io.github.mangi.eta.ui.screens.voice.LockedWakeSkillsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.SpeechSynthesis> {
                         SpeechSynthesisScreen(onBack = ::popRoute)

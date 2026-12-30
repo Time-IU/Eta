@@ -38,6 +38,7 @@ import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.data.model.TeamMember
 import io.github.mangi.eta.data.model.subagentModelKey
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import io.github.mangi.eta.ui.components.ConversationConfirmation
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsArrowPreference
@@ -189,13 +190,32 @@ internal fun CommanderSettingsScreen(
         }
         return
     }
-    val conflict = remember(authorization, team, primary, member) {
-        authorization.validateDraft(validationTeam, primary, member)
-    }?.let { problem ->
-        val message = problem.message(resources)
-        if (problem.reason == Reason.COMMANDER_NOT_GRANTED && actualModel != null) {
-            "$message\n${actualModel.displayName} · ${actualModel.details(resources, notes)}"
-        } else message
+    val issue = remember(authorization, team, primary, member) {
+        authorization.conversationConflict(team, primary, member)
+    }
+    val conflict = issue?.message(resources)
+    val missing = models.singleOrNull { it.dispatchId == primary }?.takeIf {
+        issue?.reason == Reason.COMMANDER_NOT_GRANTED && it.modelId == actualModel?.modelId
+    }
+    var confirmModel by remember(settings, index, member, team, missing) { mutableStateOf<String?>(null) }
+    fun grant(confirmed: String) {
+        if (saving || confirmed != missing?.dispatchId) return
+        val next = authorization.confirmFollowGrant(team, primary, confirmed, member) ?: return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                if (!RuntimeConfigRepository.compareAndSetSubagentSettings(settings, next)) {
+                    error = resources.getString(R.string.subagent_team_grant_changed)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = resources.getString(R.string.subagent_team_save_failed)
+            } finally {
+                saving = false
+            }
+        }
     }
     // Stale grants must not prevent switching off an enabled team.
     val disabling = member == null && !team.enabled && settings.commander.enabled
@@ -207,6 +227,17 @@ internal fun CommanderSettingsScreen(
         title = if (member == null) stringResource(R.string.subagent_team_title) else stringResource(R.string.subagent_team_member),
         onBack = ::back,
         overlay = {
+            val approvedKey = confirmModel
+            if (missing != null && approvedKey == missing.dispatchId) {
+                ConversationConfirmation(
+                    title = stringResource(R.string.subagent_team_grant_current),
+                    message = stringResource(R.string.subagent_team_grant_detail,
+                        missing.displayName, missing.details(resources, notes)),
+                    confirm = stringResource(R.string.subagent_team_grant_confirm),
+                    dismiss = { confirmModel = null },
+                    accept = { confirmModel = null; grant(approvedKey) },
+                )
+            }
             if (showLimitEditor) {
                 val value = limitDraft.text.toString().trim().toIntOrNull()
                 val valid = value?.let { it in 1..32 } == true
@@ -302,6 +333,14 @@ internal fun CommanderSettingsScreen(
                         onSelectedIndexChange = { updateChoice(choice.copy(effort = efforts.getOrNull(it - 1)?.wireValue.orEmpty())) })
                 }
                 conflict?.let { Text(it, color = StatusError, modifier = Modifier.padding(12.dp)) }
+                if (missing != null) {
+                    TeamRow(
+                        title = stringResource(R.string.subagent_team_grant_current),
+                        summary = "${missing.displayName} · ${missing.providerName} · ${missing.modelId}",
+                        onClick = { if (!saving) confirmModel = missing.dispatchId },
+                    )
+                    error?.let { Text(it, color = StatusError, modifier = Modifier.padding(12.dp)) }
+                }
             }
         }
         if (member == null) {
@@ -351,7 +390,7 @@ internal fun CommanderSettingsScreen(
         }
         item {
             Column(modifier = Modifier.padding(12.dp)) {
-                (error ?: conflict)?.let { Text(it, color = StatusError) }
+                if (missing == null) error?.let { Text(it, color = StatusError) }
                 if (member == null && team.enabled && team.members.none { it.selected }) Text(stringResource(R.string.subagent_team_required), color = StatusError)
                 DialogActions(
                     modifier = Modifier.padding(top = 16.dp),

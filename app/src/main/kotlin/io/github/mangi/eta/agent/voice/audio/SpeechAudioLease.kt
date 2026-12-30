@@ -11,12 +11,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import io.github.mangi.eta.R
+import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import java.io.Closeable
 import kotlinx.coroutines.CancellationException
 
-/** 只协调本进程的录音和播放；所有入口共用一个租约，资源仍由入口生命周期持有。 */
 /**
+ * 所有入口共用进程内租约；仅明确请求时才使用系统音频焦点。
  * [interruptOnScreenOff] 为 false 时锁屏不打断：聊天朗读需要在锁屏和后台继续，
  * 录音与助手浮窗仍随熄屏结束。
  */
@@ -28,11 +29,15 @@ internal class SpeechAudioLease(
     private val manager = context.getSystemService(AudioManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private var wakeLock: PowerManager.WakeLock? = null
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        .setOnAudioFocusChangeListener({ change -> if (change < 0 && current === this) interrupt() }, Handler(Looper.getMainLooper()))
-        .build()
+    private val focus = transientFocus { change -> if (change < 0 && current === this) interrupt() }
+    private var lockedCommandFocus: AudioFocusRequest? = null
+
+    private fun transientFocus(listener: AudioManager.OnAudioFocusChangeListener) =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
+            .build()
     private var registered = false
     private var focused = false
     private val receiver = object : BroadcastReceiver() {
@@ -78,7 +83,58 @@ internal class SpeechAudioLease(
         }
     }
 
+    /** Best effort: denial must not change locked-command recognition or verification. Main-thread only. */
+    suspend fun withLockedCommandFocus(record: suspend () -> Unit) {
+        if (current !== this) throw CancellationException("Speech owner replaced")
+        val mediaActive = try {
+            manager.isMusicActive
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (mediaActive != true) {
+            AndroidAgentLogger.info("Eta locked command audio media=${if (mediaActive == false) "inactive" else "unknown"}")
+            record()
+            return
+        }
+
+        // A distinct request and listener per capture: queued callbacks cannot outlive the grant.
+        lateinit var request: AudioFocusRequest
+        request = transientFocus { change ->
+            if (change < 0 && current === this && lockedCommandFocus === request) {
+                AndroidAgentLogger.info("Eta locked command audio focus=lost")
+                interrupt()
+            }
+        }
+        val granted = try {
+            manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (_: RuntimeException) {
+            false
+        }
+        if (granted) lockedCommandFocus = request else abandonLockedCommandFocus(request)
+        AndroidAgentLogger.info("Eta locked command audio media=active focus=${if (granted) "granted" else "denied"}")
+        try {
+            record()
+        } finally {
+            if (lockedCommandFocus === request) releaseLockedCommandFocus()
+        }
+    }
+
+    private fun releaseLockedCommandFocus() {
+        val request = lockedCommandFocus ?: return
+        lockedCommandFocus = null
+        abandonLockedCommandFocus(request)
+    }
+
+    private fun abandonLockedCommandFocus(request: AudioFocusRequest) {
+        try {
+            manager.abandonAudioFocusRequest(request)
+        } catch (_: RuntimeException) {
+            AndroidAgentLogger.warn("Eta locked command audio focus=abandon_failed")
+        }
+    }
+
     override fun close() {
+        releaseLockedCommandFocus()
         wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
         wakeLock = null
         if (registered) context.unregisterReceiver(receiver)

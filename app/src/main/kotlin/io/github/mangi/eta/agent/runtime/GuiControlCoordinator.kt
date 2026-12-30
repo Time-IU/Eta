@@ -20,6 +20,10 @@ internal enum class GuiControlStatus(val wireValue: String) {
 
 /** 手机界面只有一个操作所有者；锁只保护所有权，模型推理和工具执行不在锁内运行。 */
 internal class GuiControlCoordinator {
+    companion object {
+        val shared = GuiControlCoordinator()
+    }
+
     data class State(val ownerRunId: String? = null, val userPaused: Boolean = false)
 
     private val lock = ReentrantLock()
@@ -87,6 +91,22 @@ internal class GuiControlCoordinator {
 
         internal fun bindCancellation(binding: AgentRunController.ResourceBinding) = lock.withLock {
             if (closed) binding.close() else cancellationBinding = binding
+        }
+
+        // A short independent operation must never jump the queue or wait behind a run.
+        // Caller owns this fresh control until close(), including across suspension.
+        fun tryAcquireIdle(): (() -> Boolean)? = lock.withLock {
+            if (closed || controller.isCancelled || owner != null || userPauseRequested || waiting.isNotEmpty()) {
+                return null
+            }
+            owner = this
+            val ticket = ++generation
+            mutableState.value = State(runId)
+            return@withLock {
+                lock.withLock {
+                    owner === this && generation == ticket && !closed && !controller.isCancelled && !controller.isPaused
+                }
+            }
         }
 
         fun <T> withAction(block: (generation: Long) -> T): T {

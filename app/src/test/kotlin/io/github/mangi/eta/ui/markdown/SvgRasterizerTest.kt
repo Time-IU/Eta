@@ -14,6 +14,17 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SvgRasterizerTest {
     @Test
+    fun fullyTransparentNativeResultLeavesOnlyValidatedSvg() {
+        val source = "<svg viewBox='0 0 10 10'><rect width='10' height='10' opacity='0'/></svg>"
+        val preview = checkNotNull(SvgPreview.prepare(source) { it.rasterize(hd = false) })
+        try {
+            assertEquals(null, preview.bitmap)
+            assertTrue(preview.document.xml().contains("opacity=\"0\""))
+        } finally {
+            preview.bitmap?.recycle()
+        }
+    }
+    @Test
     fun localUseGradientTransformAndTransparencySurviveBothRasterSizes() {
         val doc = checkNotNull(SafeSvg.parse("""
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
@@ -36,6 +47,50 @@ class SvgRasterizerTest {
             } finally {
                 bmp.recycle()
             }
+        }
+    }
+
+    @Test
+    fun localClipFollowsGroupTransformButDoesNotRepeatOnChildrenOrAffectSiblings() {
+        val doc = checkNotNull(SafeSvg.parse("""
+            <svg viewBox="0 0 100 100">
+              <defs>
+                <path id="edge" d="M0 0H40L0 40Z"/>
+                <clipPath id="cut"><use href="#edge"/></clipPath>
+              </defs>
+              <g clip-path="url(#cut)" transform="translate(20 15)">
+                <g transform="translate(-5 0)"><rect width="55" height="60" fill="red"/></g>
+              </g>
+              <rect x="75" y="75" width="10" height="10" fill="blue"/>
+            </svg>
+        """))
+        for (hd in listOf(false, true)) {
+            val bitmap = doc.rasterize(hd)
+            try {
+                fun pixel(x: Int, y: Int) = bitmap.getPixel(x * bitmap.width / 100, y * bitmap.height / 100)
+                assertEquals(Color.RED, pixel(40, 32))
+                assertEquals(Color.TRANSPARENT, pixel(50, 45))
+                assertEquals(Color.TRANSPARENT, pixel(10, 10))
+                assertEquals(Color.BLUE, pixel(80, 80))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun rejectsClipGeometryOutsideDeviceCoordinateBudgetBeforeDrawing() {
+        val doc = checkNotNull(SafeSvg.parse("""
+            <svg viewBox="0 0 100 100">
+              <defs>
+                <path id="edge" d="M0 0H32768V40H0Z"/>
+                <clipPath id="cut"><use href="#edge"/></clipPath>
+              </defs>
+              <g clip-path="url(#cut)"><rect width="20" height="20"/></g>
+            </svg>
+        """))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            doc.rasterize(hd = false).recycle()
         }
     }
 

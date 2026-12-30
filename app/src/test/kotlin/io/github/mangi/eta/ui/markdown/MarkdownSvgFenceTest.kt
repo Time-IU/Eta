@@ -11,11 +11,13 @@ class MarkdownSvgFenceTest {
     private val closed = open + "```"
 
     @Test
-    fun syntheticOrMissingCloserAndStreamingRealCloserRemainSourceOnly() {
+    fun bothKindsOfStreamingCloserRemainSourceOnly() {
         val parser = StreamingGfmParserSession()
         fun code(text: String, done: Boolean) = parser.parse(text, done).document.blocks.first() as MarkdownCode
         assertFalse(code(open, false).canPreviewSvg(true))
-        assertFalse(code(open, true).canPreviewSvg(true))
+        // The table-tail projection can remove a line at an offset still inside the
+        // original string. The replacement ticks are not a real closer (`|` follows).
+        assertFalse(code(open + "```|", false).canPreviewSvg(true))
         val streaming = code(closed, false)
         assertTrue(streaming.hasRealCloser)
         assertFalse(streaming.canPreviewSvg(false))
@@ -23,6 +25,50 @@ class MarkdownSvgFenceTest {
         val completed = code("$closed\n\nmore", true)
         assertTrue(completed.canPreviewSvg(true))
         assertEquals(body, completed.text.text)
+    }
+
+    @Test
+    fun finalUnclosedFenceRecoversOnlyAnEntireSafeSvgBody() {
+        val parser = StreamingGfmParserSession()
+        fun code(text: String, done: Boolean = true) =
+            parser.parse(text, done).document.blocks.last() as MarkdownCode
+
+        assertFalse(code(open, false).canPreviewSvg(true))
+        val recovered = code("Before\n\n$open")
+        assertFalse(recovered.hasRealCloser)
+        assertFalse(recovered.canPreviewSvg(false))
+        assertTrue(recovered.canPreviewSvg(true))
+        assertEquals(body, recovered.text.text)
+        assertTrue(code(open.trimEnd()).canPreviewSvg(true))
+        assertTrue(code(open.replace("\n", "\r\n")).canPreviewSvg(true))
+        assertFalse(code(open, false).canPreviewSvg(true))
+
+        for (rejected in listOf(
+            body.substringBefore("</svg>"),
+            "prefix\n$body", "$body\nAfter", "$body\n$body", "$body\n``",
+            body.replace("<circle", "<script/><circle"),
+            body.replace("<circle", "<use href='https://example.invalid/a.svg#id'/><circle"),
+            body.replace("<circle", "<use href='file:///dummy.svg#id'/><circle"),
+            body.replace("<circle", "<title>&amp;</title><circle"),
+        )) {
+            assertFalse(rejected, code("```svg\n$rejected").canPreviewSvg(true))
+        }
+        assertFalse(code(open.replaceFirst("svg", "svg extra")).canPreviewSvg(true))
+    }
+
+    @Test
+    fun onlyHitsInsideTheSvgBodyRequireSourceView() {
+        val source = "Before\n\n$closed\n\nAfter"
+        val block = StreamingGfmParserSession().parse(source, true).document.blocks.filterIsInstance<MarkdownCode>().single()
+        val outsideBefore = 0..5
+        val outsideAfter = source.indexOf("After") until source.length
+        val inside = source.indexOf("circle").let { it until it + 6 }
+        assertTrue(block.canPreviewSvg(true, searchRange = outsideBefore))
+        assertTrue(block.canPreviewSvg(true, speechRange = outsideAfter))
+        assertTrue(block.canPreviewSvg(true, searchRange = outsideBefore, speechRange = outsideAfter))
+        assertFalse(block.canPreviewSvg(true, searchRange = inside, speechRange = outsideAfter))
+        assertFalse(block.canPreviewSvg(true, searchRange = outsideBefore, speechRange = inside))
+        assertFalse(block.canPreviewSvg(false, searchRange = outsideBefore))
     }
 
     @Test

@@ -17,6 +17,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val SPEAKER_SEGMENT_COUNT = 3
 
+// Use the draft slot, not the number already accepted: a redo keeps its original capture mode.
+internal enum class EnrollmentScene(val nearSpeech: Boolean) {
+    CLOSE(false), DESK(true), OFF_AXIS(false),
+}
+
 internal class SpeakerSegmentLimitReached : Exception()
 
 /** Only an explicit stop submits a segment. A full buffer or timeout discards it. */

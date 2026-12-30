@@ -51,6 +51,9 @@ internal object RuntimeConfigRepository {
         SettingsDataStore.setSubagentSettings(settings)
     }
 
+    suspend fun compareAndSetSubagentSettings(expected: SubagentSettings, next: SubagentSettings): Boolean =
+        SettingsDataStore.compareAndSetSubagentSettings(expected, next)
+
     fun conversationTitleSettingsFlow() = SettingsDataStore.conversationTitleSettingsFlow()
 
     suspend fun setConversationTitleSettings(settings: ConversationTitleSettings) {

@@ -12,10 +12,13 @@ import kotlinx.coroutines.launch
 internal class EndpointSpeechAudioCapture(
     private val source: SpeechAudioCapture,
     silenceMs: Int,
+    lockedCapture: Boolean = false,
     private val diagnostic: (String) -> Unit = {},
+    private val onFirstFrame: (() -> Unit)? = null,
+    wakeRms: Double? = null,
     private val onEndpoint: () -> Unit,
 ) : SpeechAudioCapture {
-    private val detector = SpeechEndpointDetector(silenceMs)
+    private val detector = SpeechEndpointDetector(silenceMs, lockedCapture, wakeRms)
     override val frames = Channel<ByteArray>(10)
 
     override suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit) {
@@ -27,6 +30,7 @@ internal class EndpointSpeechAudioCapture(
                     for (frame in source.frames) {
                         // Stop before a potentially suspended downstream send. Still drain
                         // the endpoint frame and any in-flight reads before publishing EOF.
+                        if (bytes == 0L && frame.isNotEmpty()) onFirstFrame?.invoke()
                         bytes += frame.size
                         val hit = detector.accept(frame)
                         if (hit) onEndpoint()
@@ -47,5 +51,6 @@ internal class EndpointSpeechAudioCapture(
     }
 
     override fun finish() = source.finish()
+    override fun finishIfRecording(): Boolean = source.finishIfRecording()
     override fun cancel() { source.cancel(); frames.cancel() }
 }

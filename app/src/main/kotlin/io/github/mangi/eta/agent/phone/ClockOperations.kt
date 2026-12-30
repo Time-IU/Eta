@@ -1,7 +1,16 @@
 package io.github.mangi.eta.agent.phone
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,7 +20,111 @@ internal class ClockOperations(
     userId: Int,
     private val onMutation: () -> Unit = {},
 ) {
-    private val uri = Uri.parse("content://$userId@com.oplus.alarmclock.ai")
+    private val uri = Uri.parse("content://$userId@$AUTHORITY")
+
+    // Only failures known to precede add_alarm may offer a user-initiated manual alternative.
+    enum class LockedCreation(val mayOfferManualList: Boolean = false) {
+        CREATED, DENIED, DUPLICATE, UNSUPPORTED(true), PROVIDER_NOT_SYSTEM(true), PERMISSION(true), TIME_CHANGED, UNKNOWN,
+    }
+
+    companion object {
+        private val dayBits =
+            mapOf(
+                "mon" to 1,
+                "tue" to 2,
+                "wed" to 4,
+                "thu" to 8,
+                "fri" to 16,
+                "sat" to 32,
+                "sun" to 64,
+            )
+        private const val AUTHORITY = "com.oplus.alarmclock.ai"
+        // Use the ordinary main queue (like the Activity receiver), not an async Handler.
+        private val lockedAlarmMain by lazy { Handler(Looper.getMainLooper()).asCoroutineDispatcher("LockedAlarmMain") }
+
+        private fun accessIssue(context: Context): LockedCreation? {
+            val provider = context.packageManager.resolveContentProvider(AUTHORITY, PackageManager.ComponentInfoFlags.of(0))
+                ?: return LockedCreation.UNSUPPORTED
+            val flags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            if (provider.applicationInfo.flags and flags == 0) return LockedCreation.PROVIDER_NOT_SYSTEM
+            if (!provider.exported || listOfNotNull(provider.readPermission, provider.writePermission).any {
+                    context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                }) return LockedCreation.PERMISSION
+            return null
+        }
+
+        suspend fun createFromLockedTurn(
+            context: Context, hour: Int, minute: Int, stillAtPreviewTime: () -> Boolean, authorize: () -> Boolean,
+        ): LockedCreation = withContext(lockedAlarmMain.immediate) {
+            val result = withContext(Dispatchers.IO) {
+                // Deliberately not PhoneAppTools: only the app's normal UID, never Root or an Intent fallback.
+                val ops = ClockOperations(AppPhoneProviderAccess(context.contentResolver, context.opPackageName),
+                    context.applicationInfo.uid / 100_000)
+                ops.createLockedOneShot(context, hour, minute, stillAtPreviewTime, authorize)
+            }
+            // Recheck on Main after read-back so a time broadcast queued during IPC can invalidate success.
+            if (result != LockedCreation.CREATED) return@withContext result
+            try {
+                if (stillAtPreviewTime()) LockedCreation.CREATED else LockedCreation.UNKNOWN
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                LockedCreation.UNKNOWN
+            }
+        }
+    }
+
+    private fun oneShotRecords(bundle: Bundle): List<OneShotAlarmRecord> {
+        // A missing list cannot prove the before-state is empty.
+        if (!bundle.containsKey("alarm_id_list"))
+            PhoneOperation.error("CLOCK_PROTOCOL_UNSUPPORTED", "Missing alarm ID list")
+        return alarms(bundle).map { row ->
+            OneShotAlarmRecord(row.getLong("alarm_id"), row.getInt("hour"), row.getInt("minute"),
+                row.getBoolean("enabled"), row.opt("repeat_mask") as? Int)
+        }
+    }
+
+    private suspend fun createLockedOneShot(
+        context: Context, hour: Int, minute: Int, stillAtPreviewTime: () -> Boolean, authorize: () -> Boolean,
+    ): LockedCreation {
+        if (hour !in 0..23 || minute !in 0..59) return LockedCreation.DENIED
+        var submitted = false
+        try {
+            accessIssue(context)?.let { return it }
+            val rows = oneShotRecords(call("get_alarm_list"))
+            val before = OneShotAlarmVerification.ids(rows) ?: return LockedCreation.UNSUPPORTED
+            if (OneShotAlarmVerification.hasEnabledTime(rows, hour, minute)) return LockedCreation.DUPLICATE
+            val args = alarmCreationExtras(hour, minute, 0, null)
+            val receipt = withContext(lockedAlarmMain.immediate) {
+                // No suspension between the last focus/permission/time checks and provider dispatch.
+                accessIssue(context)?.let { return@withContext it to null }
+                if (!stillAtPreviewTime()) return@withContext LockedCreation.TIME_CHANGED to null
+                if (!authorize()) return@withContext LockedCreation.DENIED to null
+                submitted = true
+                null to call("add_alarm", args)
+            }
+            receipt.first?.let { return it }
+            val id = receipt.second?.getLongArray("alarm_id_list")?.singleOrNull()
+                ?: return LockedCreation.UNKNOWN
+            val after = oneShotRecords(call("get_alarm_list"))
+            return if (OneShotAlarmVerification.verified(before, id, after, hour, minute))
+                LockedCreation.CREATED else LockedCreation.UNKNOWN
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            return if (submitted) LockedCreation.UNKNOWN else LockedCreation.PERMISSION
+        } catch (_: Exception) {
+            return if (submitted) LockedCreation.UNKNOWN else LockedCreation.UNSUPPORTED
+        }
+    }
+
+    private fun alarmCreationExtras(hour: Int, minute: Int, bits: Int, label: String?): Bundle = Bundle().apply {
+        putInt("android.intent.extra.alarm.HOUR", hour)
+        putInt("android.intent.extra.alarm.MINUTES", minute)
+        putByte("android.intent.extra.alarm.DAYS_OF_WEEK", bits.toByte())
+        putInt("android.intent.extra.alarm.DELETE_AFTER_USE", 0)
+        label?.let { putString("label", it) }
+    }
 
     fun execute(tool: String, args: JSONObject): JSONObject =
         when (tool) {
@@ -91,14 +204,7 @@ internal class ClockOperations(
                         ?: PhoneOperation.error("INVALID_ARGUMENT", "重复星期无效")
                 }
                 .fold(0) { a, b -> a or b }
-        val bundle =
-            Bundle().apply {
-                putInt("android.intent.extra.alarm.HOUR", hour)
-                putInt("android.intent.extra.alarm.MINUTES", minute)
-                putByte("android.intent.extra.alarm.DAYS_OF_WEEK", bits.toByte())
-                putInt("android.intent.extra.alarm.DELETE_AFTER_USE", 0)
-                PhoneOperation.text(args, "label", false, 100)?.let { putString("label", it) }
-            }
+        val bundle = alarmCreationExtras(hour, minute, bits, PhoneOperation.text(args, "label", false, 100))
         val created =
             alarms(call("add_alarm", bundle)).singleOrNull()
                 ?: return PhoneOperation.changed("set_alarm", false)
@@ -170,18 +276,5 @@ internal class ClockOperations(
             .put("alarm_id", id.toString())
             .put("before", before)
             .put("alarm", after ?: JSONObject.NULL)
-    }
-
-    companion object {
-        private val dayBits =
-            mapOf(
-                "mon" to 1,
-                "tue" to 2,
-                "wed" to 4,
-                "thu" to 8,
-                "fri" to 16,
-                "sat" to 32,
-                "sun" to 64,
-            )
     }
 }

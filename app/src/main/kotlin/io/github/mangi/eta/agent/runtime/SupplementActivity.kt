@@ -58,6 +58,7 @@ internal class SupplementActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val runId = intent?.getStringExtra(AgentRuntimeService.EXTRA_RUN_ID).orEmpty()
         val conversationId = intent?.getStringExtra(AgentRuntimeService.EXTRA_SUPPLEMENT_CONVERSATION_ID)
             .orEmpty()
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "当前运行" }
@@ -158,6 +159,7 @@ internal class SupplementActivity : ComponentActivity() {
                                     startService(
                                         Intent(this@SupplementActivity, AgentRuntimeService::class.java)
                                             .setAction(AgentRuntimeService.ACTION_SUPPLEMENT_RUN)
+                                            .putExtra(AgentRuntimeService.EXTRA_RUN_ID, runId)
                                             .putExtra(AgentRuntimeService.EXTRA_SUPPLEMENT_TEXT, payload)
                                             .putExtra(
                                                 AgentRuntimeService.EXTRA_SUPPLEMENT_CONVERSATION_ID,

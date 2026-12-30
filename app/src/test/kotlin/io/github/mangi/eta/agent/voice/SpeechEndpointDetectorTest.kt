@@ -137,6 +137,41 @@ class SpeechEndpointDetectorTest {
         assertTrue(detector.accept(endpointPcm(170, 20)))
     }
 
+    @Test fun lockedContinuingSofterSpeechNeedsAFullPauseBackAtTheFloor() {
+        val detector = SpeechEndpointDetector(1000, lockedCapture = true)
+        assertFalse(detector.accept(endpointPcm(40, 200) + endpointPcm(1000, 400)))
+        // 20 ms windows with 400/440 RMS are still speech, not the observed floor of 40.
+        repeat(30) { assertFalse(detector.accept(endpointPcm(400, 20) + endpointPcm(440, 20))) }
+        assertFalse(detector.accept(endpointPcm(40, 980)))
+        assertTrue(detector.accept(endpointPcm(40, 20)))
+        assertFalse(detector.accept(endpointPcm(40, 1000)))
+    }
+
+    @Test fun lockedLowContrastRestartRequiresFullNewPauseAndFiresOnce() {
+        val voice = endpointPcm(116, 100) + endpointPcm(91, 60) + endpointPcm(125, 100)
+        val detector = SpeechEndpointDetector(1000, lockedCapture = true)
+        assertFalse(detector.accept(endpointPcm(82, 200) + voice + endpointPcm(82, 980)))
+        repeat(3) { assertFalse(detector.accept(byteArrayOf())) }
+        assertFalse(detector.accept(endpointPcm(111, 100) + endpointPcm(82, 980)))
+        assertTrue(detector.accept(endpointPcm(82, 20)))
+        assertFalse(detector.accept(voice + endpointPcm(82, 1000)))
+        assertFalse(SpeechEndpointDetector(1000).accept(endpointPcm(82, 200) + voice + endpointPcm(82, 1200)))
+    }
+
+    @Test fun lockedLowContrastRejectsAStableStepWindAndIsolatedPeaks() {
+        val step = endpointPcm(118, 700)
+        val steadyWind = (endpointPcm(110, 20) + endpointPcm(128, 20)).let { wind ->
+            ByteArrayOutputStream().apply { repeat(80) { write(wind) } }.toByteArray()
+        }
+        val peaks = ByteArrayOutputStream().apply {
+            repeat(4) { write(endpointPcm(124, 20)); write(endpointPcm(82, 100)) }
+        }.toByteArray()
+        for (noise in listOf(step, steadyWind, peaks)) {
+            val detector = SpeechEndpointDetector(1000, lockedCapture = true)
+            assertFalse(detector.accept(endpointPcm(82, 200) + noise + endpointPcm(82, 1600)))
+        }
+    }
+
     @Test fun forwardingIsExactAndCloseWaitsForCaptureRelease() = runBlocking {
         val data = listOf(endpointPcm(0, 200), endpointPcm(2000, 400), endpointPcm(0, 2000), byteArrayOf(3, 4))
         val stopped = CompletableDeferred<Unit>()
@@ -200,6 +235,59 @@ class SpeechEndpointDetectorTest {
         assertFalse(detector.accept(endpointPcm(95, 3000)))
         assertFalse(detector.accept(endpointPcm(30, 980)))
         assertTrue(detector.accept(endpointPcm(30, 20)))
+    }
+
+    @Test fun fastAlternatingRaisedNoiseAfterTwoPhrasesEndsAtConfiguredPause() {
+        for (secondPhraseMs in listOf(400, 160)) {
+            for ((a, b) in listOf(500 to 620, 620 to 500)) {
+                val detector = SpeechEndpointDetector(2000)
+                assertFalse(detector.accept(endpointPcm(170, 400) + endpointPcm(1200, 400) +
+                    endpointPcm(400, 80) + endpointPcm(1200, secondPhraseMs)))
+                val hits = buildList {
+                    repeat(250) { window ->
+                        if (detector.accept(endpointPcm(if (window % 2 == 0) a else b, 20))) {
+                            add((window + 1) * 20)
+                        }
+                    }
+                }
+                assertEquals("secondPhraseMs=$secondPhraseMs, firstTailRms=$a", listOf(2000), hits)
+            }
+        }
+    }
+
+    @Test fun slowerQuietSyllablesResetAnAlreadyRunningRaisedNoisePause() {
+        val detector = SpeechEndpointDetector(2000)
+        assertFalse(detector.accept(endpointPcm(170, 400) + endpointPcm(1200, 400)))
+        val tail = endpointPcm(500, 20) + endpointPcm(620, 20)
+        repeat(48) { assertFalse(detector.accept(tail)) }
+        // Same RMS range as the noise, but now sustained over syllable-length blocks.
+        repeat(12) {
+            assertFalse(detector.accept(endpointPcm(500, 100) + endpointPcm(620, 100)))
+        }
+        assertFalse(detector.accept(endpointPcm(170, 1980)))
+        assertTrue(detector.accept(endpointPcm(170, 20)))
+    }
+
+    @Test fun sparseNoisePulsesCannotSupplyVoiceEvidenceEvenDuringCalibration() {
+        val pulse = endpointPcm(170, 20).also {
+            it[0] = 0x20; it[1] = 0x4e // one sample at 20,000 in a 320-sample window
+        }
+        for (leadMs in listOf(0, 400)) {
+            val detector = SpeechEndpointDetector(2000)
+            assertFalse(detector.accept(endpointPcm(170, leadMs)))
+            repeat(20) { assertFalse(detector.accept(pulse)) }
+            assertFalse(detector.accept(endpointPcm(170, 5000)))
+        }
+    }
+
+    @Test fun exceedingTheCaptureTimeLimitWithoutADropDoesNotEndpoint() {
+        val detector = SpeechEndpointDetector(2000)
+        assertFalse(detector.accept(endpointPcm(170, 400)))
+        val uninterrupted = endpointPcm(1200, 200)
+        repeat(305) { assertFalse(detector.accept(uninterrupted)) }
+        assertFalse(detector.accept(byteArrayOf()))
+        assertFalse(detector.accept(endpointPcm(170, 1980)))
+        assertTrue(detector.accept(endpointPcm(170, 20)))
     }
 
     @Test fun endpointStopsSourceEvenWhenLastSendIsBlocked() = runBlocking {

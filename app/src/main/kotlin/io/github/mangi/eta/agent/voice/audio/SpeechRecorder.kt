@@ -21,6 +21,8 @@ internal interface SpeechAudioCapture {
     val frames: ReceiveChannel<ByteArray>
     suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit)
     fun finish()
+    /** Only true when this source accepts a new stop while its own capture is live. */
+    fun finishIfRecording(): Boolean = false
     fun cancel()
 }
 
@@ -28,10 +30,12 @@ internal class SpeechRecorder(
     private val captureAllowed: (() -> Boolean)? = null,
     private val overlayPause: OverlayPause? = null,
     private val onPause: () -> Unit = {},
+    private val nearSpeech: Boolean = false,
 ) : SpeechAudioCapture {
     override val frames = Channel<ByteArray>(10)
     private val finishing = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
+    private var stopEligible = false // Guarded by the finishing monitor.
 
     @SuppressLint("MissingPermission")
     override suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit) = withContext(Dispatchers.IO) {
@@ -44,6 +48,7 @@ internal class SpeechRecorder(
         }
         val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, FRAME_BYTES * 2))
+        var suppressor: android.media.audiofx.NoiseSuppressor? = null
         recorder = audio
         try {
             if (audio.state != AudioRecord.STATE_INITIALIZED) {
@@ -54,6 +59,23 @@ internal class SpeechRecorder(
             }
             if (finishing.get()) return@withContext
             if (captureAllowed?.invoke() == false) throw CancellationException("Wake capture no longer allowed")
+            // A single capture feeds the pause detector, ASR and the complete speaker check.
+            if (nearSpeech) {
+                val directional = runCatching {
+                    audio.setPreferredMicrophoneDirection(android.media.MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER) &&
+                        audio.setPreferredMicrophoneFieldDimension(0.5f)
+                }.getOrDefault(false)
+                val noise = runCatching {
+                    if (android.media.audiofx.NoiseSuppressor.isAvailable() && audio.audioSessionId > 0) {
+                        suppressor = android.media.audiofx.NoiseSuppressor.create(audio.audioSessionId)
+                        suppressor?.enabled = true
+                    }
+                    suppressor?.enabled == true
+                }.getOrDefault(false)
+                android.util.Log.d("EtaLockedCapture", "MIC directional=$directional noise=$noise")
+                if (finishing.get()) return@withContext
+                if (captureAllowed?.invoke() == false) throw CancellationException()
+            }
             audio.startRecording()
             if (audio.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
                 throw SpeechFailure(
@@ -61,6 +83,7 @@ internal class SpeechRecorder(
                     AppStrings.get(R.string.voice_i18n_recorder_mic_busy, "麦克风不可用，可能正被其他应用占用"),
                 )
             }
+            synchronized(finishing) { stopEligible = true }
             onReady()
             var total = 0
             while (!finishing.get() && total < MAX_BYTES) {
@@ -77,6 +100,9 @@ internal class SpeechRecorder(
                     )
                 }
                 val bytes = if (count == frame.size) frame else frame.copyOf(count)
+                total += count
+                // A cap-truncated last frame can still be queued and analyzed after EOF.
+                if (total == MAX_BYTES) synchronized(finishing) { stopEligible = false }
                 val sent = frames.trySend(bytes)
                 if (sent.isFailure) {
                     if (finishing.get() && sent.isClosed) break
@@ -85,7 +111,6 @@ internal class SpeechRecorder(
                         AppStrings.get(R.string.voice_i18n_upload_backpressure, "网络上传不及时，请重试"),
                     )
                 }
-                total += count
                 var energy = 0.0
                 var paused = false
                 for (index in bytes.indices step 2) {
@@ -100,7 +125,9 @@ internal class SpeechRecorder(
             finishing.set(true)
             try {
                 synchronized(finishing) {
+                    stopEligible = false
                     recorder = null
+                    runCatching { suppressor?.release() }
                     audio.release()
                 }
             } finally {
@@ -114,6 +141,20 @@ internal class SpeechRecorder(
         // stop 解除阻塞 read；由录音协程在 finally 中唯一释放实例。
         synchronized(finishing) {
             try { recorder?.stop() } catch (_: IllegalStateException) { /* 初始化尚未完成或已经停止。 */ }
+        }
+    }
+
+    override fun finishIfRecording(): Boolean = synchronized(finishing) {
+        val audio = recorder ?: return@synchronized false
+        if (!stopEligible || captureAllowed?.invoke() == false ||
+            audio.recordingState != AudioRecord.RECORDSTATE_RECORDING ||
+            !finishing.compareAndSet(false, true)
+        ) return@synchronized false
+        try {
+            audio.stop()
+            true
+        } catch (_: IllegalStateException) {
+            false
         }
     }
 

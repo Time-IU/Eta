@@ -66,6 +66,18 @@ class SpeakerDecisionTest {
         assertFalse(evaluateSpeaker(short, 0.64, template, wakeKeyword = true) { borderline }.accepted)
     }
 
+    @Test fun shortTimeOnlyReplyKeepsTheCommandThresholdAndNeedsVoicedAudio() {
+        val template = SpeakerTemplate(a, listOf(a, a, a))
+        fun decide(ms: Int, threshold: Double, reply: Boolean) = evaluateSpeaker(
+            SpeakerAudio(FloatArray(ms * 16), null, ms / 20), threshold, template, timeReply = reply,
+        ) { floatArrayOf(0.63f, 0.78f) }
+        assertEquals(SpeakerReason.TOO_SHORT, decide(580, 0.55, true).reason)
+        assertEquals(SpeakerReason.TOO_SHORT, decide(600, 0.55, false).reason)
+        assertTrue(decide(600, 0.55, true).accepted)
+        assertFalse(decide(600, 0.64, true).accepted)
+        assertFalse(decide(600, 0.55, true).shortWake)
+    }
+
     @Test fun independentSegmentsAndCentroidRoundTrip() {
         val bytes = encodeSpeakerTemplate(vectors)
         val template = decodeSpeakerTemplate(bytes, 2)
@@ -166,5 +178,15 @@ class SpeakerDecisionTest {
         val segments = listOf(a, b, b)
         val varied = SpeakerTemplate(mergeSpeakerSegments(segments), segments)
         assertFalse(decide(1500, floatArrayOf(4f, -3f), varied).accepted)
+    }
+
+    @Test fun discardedLowNoiseCannotOutvoteCleanSpeech() {
+        fun frames(n: Int, level: Int, period: Int) = ByteBuffer.allocate(n * 640).order(ByteOrder.LITTLE_ENDIAN).apply {
+            repeat(n * 320) { putShort((if (it / period % 2 == 0) level else -level).toShort()) }
+        }.array()
+        val clean = frames(65, 1400, 32)
+        val quietNoise = frames(55, 95, 2)
+        assertNull(prepareSpeakerAudio(clean + quietNoise).issue)
+        assertEquals(SpeakerSegmentIssue.NOISY, prepareSpeakerAudio(frames(65, 1400, 2)).issue)
     }
 }

@@ -254,6 +254,18 @@ internal object VirtualScreenSession {
         }
     }
 
+    fun blocksTodoForeground(): Boolean = synchronized(lock) {
+        sessions.values.any { session -> !session.closed.get() && session.process.isAlive &&
+            (session.viewer.value.activeRunId != null || UnifiedCanvasFacade.isUserViewing(session.id)) }
+    }
+
+    fun isCurrentRun(expected: VirtualDisplayInfo, runId: String): Boolean = synchronized(lock) {
+        val info = displayFor(expected.owner) ?: return@synchronized false
+        info.sessionId == expected.sessionId && info.displayId == expected.displayId &&
+            info.manualInputGeneration == expected.manualInputGeneration &&
+            sessions[expected.owner]?.viewer?.value?.activeRunId == runId
+    }
+
     fun rememberObservation(owner: String, runId: String, evidence: GuiRiskObservation) = synchronized(lock) {
         val session = aliveSession(owner) ?: return@synchronized
         if (evidence.owner == owner && evidence.runId == runId && evidence.sessionId == session.id &&

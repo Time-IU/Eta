@@ -72,10 +72,19 @@ internal data class MarkdownCode(
     val hasRealCloser: Boolean = false,
     val form: MarkdownForm? = null,
     val taskPlan: MarkdownTaskPlan? = null,
+    val hasCompleteSvgAtEof: Boolean = false,
 ) : MarkdownTextBlock
 
-internal fun MarkdownCode.canPreviewSvg(completedAnswer: Boolean): Boolean =
-    completedAnswer && hasRealCloser && language.equals(RichReplyCapabilities.svgFence, ignoreCase = true)
+internal fun MarkdownCode.canPreviewSvg(
+    completedAnswer: Boolean,
+    searchRange: IntRange? = null,
+    speechRange: IntRange? = null,
+): Boolean = completedAnswer && (hasRealCloser || hasCompleteSvgAtEof) &&
+    language.equals(RichReplyCapabilities.svgFence, ignoreCase = true) &&
+    !containsSvgSourceHit(searchRange) && !containsSvgSourceHit(speechRange)
+
+private fun MarkdownCode.containsSvgSourceHit(range: IntRange?): Boolean =
+    range != null && sourceRuns.projectSearchRange(range, text.length).isNotEmpty()
 
 /**
  * 独立块级数学公式（`$$...$$` 或 `\[...\]`）。

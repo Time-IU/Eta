@@ -26,7 +26,8 @@ import kotlinx.coroutines.withContext
  * Do not reuse the JS-enabled Mermaid viewer, cookies, a file base URL or any JS bridge. */
 @Composable
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-internal fun SvgCompatibilityView(doc: SafeSvg, modifier: Modifier, onFailure: () -> Unit) {
+internal fun SvgCompatibilityView(preview: SvgPreview<*>, modifier: Modifier, onFailure: () -> Unit) {
+    val doc = preview.compatibilityDocument ?: return
     var page by remember(doc) { mutableStateOf<Pair<String, String>?>(null) }
     var loaded by remember(doc) { mutableStateOf(false) }
     LaunchedEffect(doc) {

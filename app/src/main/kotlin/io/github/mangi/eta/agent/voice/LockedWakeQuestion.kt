@@ -37,7 +37,7 @@ internal object LockedWakeQuestion {
         timeoutMs: Long = 15_000L,
     ): String? = try {
         withTimeoutOrNull(timeoutMs) {
-            if (text.isBlank() || !allowed()) return@withTimeoutOrNull null
+            if (!isLockedWakeGeneralQuestion(text) || !allowed()) return@withTimeoutOrNull null
             val base = loadConfig() ?: return@withTimeoutOrNull null
             // 借用厂商助手无法控制历史、工具或消息留存；未知鉴权通道也不回退。
             if (base.authMode != ProviderAuthModes.API_KEY && !ProviderAuthModes.isOAuth(base.authMode)) {

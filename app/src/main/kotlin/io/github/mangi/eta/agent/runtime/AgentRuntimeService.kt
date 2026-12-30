@@ -85,7 +85,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private lateinit var islandBridge: AgentRuntimeIslandBridge
 
     private val runs = RuntimeRunRegistry()
-    private val guiControl = GuiControlCoordinator()
+    private val guiControl = GuiControlCoordinator.shared
     private val memoryWorkGate = AgentMemoryWorkGate()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     @Volatile private var destroyed = false
@@ -184,7 +184,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 RunProgressNotifier.refreshFluidPolicy(this, fluidPinned())
                 AgentExecutionService.refreshFluidPolicy()
             }
-            ACTION_SUPPLEMENT_RUN -> supplementConversation(intent.getStringExtra(EXTRA_SUPPLEMENT_TEXT).orEmpty(), intent.getStringExtra(EXTRA_SUPPLEMENT_CONVERSATION_ID).orEmpty())
+            ACTION_SUPPLEMENT_RUN -> supplementConversation(
+                intent.getStringExtra(EXTRA_SUPPLEMENT_TEXT).orEmpty(),
+                intent.getStringExtra(EXTRA_SUPPLEMENT_CONVERSATION_ID).orEmpty(),
+                intent.getStringExtra(EXTRA_RUN_ID).orEmpty(),
+            )
             else -> if (intent?.action != ACTION_KEEP_ALIVE && runs.all().isEmpty()) stopSelf(startId)
         }
         return START_NOT_STICKY
@@ -457,11 +461,12 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         publishExecutionState()
     }
 
-    private fun supplementConversation(text: String, conversationId: String) {
+    private fun supplementConversation(text: String, conversationId: String, runId: String) {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
         val candidates = runs.all().filterNot { it.session.isTerminal }
-        val target = if (conversationId.isBlank()) candidates.singleOrNull()
+        val target = if (runId.isNotBlank()) candidates.singleOrNull { it.runId == runId }
+            else if (conversationId.isBlank()) candidates.singleOrNull()
             else candidates.singleOrNull { run ->
                 run.request.handoff?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
                     ?.let { AgentUiHandoffPayload.from(it.payload).conversationId } == conversationId
@@ -598,7 +603,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         RunControl.bindRun(request.runId, ui?.conversationId.orEmpty())
         if (!silentScheduledRun) {
             RunProgressNotifier.start(this)
-            RunProgressNotifier.noteConversation(request.runId, ui?.conversationId.orEmpty(), ui?.title.orEmpty())
+            val archive = request.handoff?.takeIf { ui == null }
+            RunProgressNotifier.noteConversation(
+                request.runId, ui?.conversationId.orEmpty(), ui?.title.orEmpty(),
+                archive?.source.orEmpty(), archive?.let { AgentExternalArchivePayload.from(it.payload)?.conversationKey }.orEmpty(),
+            )
             RunProgressNotifier.noteConcurrency(runningSessionCount())
             islandBridge.start(request)
         }
@@ -1284,6 +1293,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             startedAtEpochMs = targetRun?.startedAtEpochMs ?: 0L,
             suppressLiveUpdate = guiOverlayActive || allActiveRunsSilent,
             cpuActiveRunCount = activeRuns.size,
+            progressRunId = targetRun?.takeUnless { isSilentScheduledRun(it.request) }?.runId,
         )
     }
 

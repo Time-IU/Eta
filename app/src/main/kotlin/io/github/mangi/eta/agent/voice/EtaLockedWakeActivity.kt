@@ -1,16 +1,21 @@
 package io.github.mangi.eta.agent.voice
 
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,6 +26,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +50,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +77,7 @@ import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import io.github.mangi.eta.agent.phone.ClockOperations
 import io.github.mangi.eta.agent.voice.LockedWakeTurn.Route
 import io.github.mangi.eta.agent.voice.LockedWakeWindow.Stage
 import kotlinx.coroutines.Job
@@ -80,6 +88,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** No agent session, screen context, persisted state or draft previews on keyguard. */
+import java.time.ZonedDateTime
+import java.util.Locale
+
 class EtaLockedWakeActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val guard get() = getSystemService(KeyguardManager::class.java)
@@ -97,21 +108,50 @@ class EtaLockedWakeActivity : ComponentActivity() {
     private var transcript: String? = null
     private var continuing = false
     private var dismissalConfirmed = false
+    private data class ClockExit(
+        val handoff: LockedWakeAlarmHandoff, val component: ComponentName,
+        val proof: LockedWriteRevision, val previewText: String, val notice: Int,
+    )
+    private var clockExit by mutableStateOf<ClockExit?>(null)
+    private val canOpenClock get() = clockExit?.notice == status
+    // Receiver, submission and read-back time checks all run on Main.
+    private var clockTimeChanged = false
     private val wakeWindow = LockedWakeWindow()
     private val turn = LockedWakeTurn()
+    private var wakeReferenceToken: String? = null
+    private var writeWakeProof: LockedWriteRevision? = null
+    private var writeCaptureConfig: SpeechSettings? = null
+    private var writeRevisionRevoked = false
+    private var writeHandled = false
+    private data class TimeSlot(val command: LockedReminderFollowUp, val proof: LockedWriteRevision)
+    private var timeSlot: TimeSlot? = null
+    private var awaitingTime = false
+    private val timePrompt = LockedWakeReply(5_000L)
     private val preview = LockedWakePreview()
     private var question by mutableStateOf<String?>(null)
+    private var clockPreview by mutableStateOf(false)
     private var seconds by mutableIntStateOf(LockedWakePreview.SECONDS)
     private var answer by mutableStateOf<String?>(null)
     private var answerJob: Job? = null
+    private var answerSkill: LockedWakeSkill? = null
     private var config: SpeechSettings? = null
     @Volatile private var localConfigured = false
     private val speech by lazy {
-        SpeechInputController(this, scope, automaticEndpoint = true, onResult = ::onRecognized)
+        SpeechInputController(
+            this, scope, automaticEndpoint = true,
+            onVerifiedLocalResult = { text, revision -> onRecognized(text, revision) },
+            onResult = { text -> onRecognized(text, null) },
+        )
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) close("screen_off")
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> close("screen_off")
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                    clockTimeChanged = true
+                    if (clockExit != null || timeSlot != null) close("clock_time_changed")
+                }
+            }
         }
     }
 
@@ -123,12 +163,20 @@ class EtaLockedWakeActivity : ComponentActivity() {
             close("entry_denied")
             return
         }
+        wakeReferenceToken = intent.getStringExtra(EXTRA_WAKE_REFERENCE)
+        intent.removeExtra(EXTRA_WAKE_REFERENCE)
+        writeWakeProof = lockedWriteWakeProofs.take(intent.getStringExtra(EXTRA_LOCKED_TODO_PROOF))
+        intent.removeExtra(EXTRA_LOCKED_TODO_PROOF)
         showPanel()
         setStage(Stage.STARTUP)
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, Context.RECEIVER_NOT_EXPORTED)
         registered = true
         scope.launch {
             SpeechSettingsRepository.settingsFlow().collect { value ->
+                if (writeCaptureConfig?.let { it != value } == true) writeRevisionRevoked = true
                 config = value
                 localConfigured = value.recognitionEnabled && value.asr.isLocal
                 if (!value.recognitionEnabled || (started && !localConfigured)) close("settings_revoked")
@@ -137,7 +185,20 @@ class EtaLockedWakeActivity : ComponentActivity() {
         }
         scope.launch {
             speech.state.collect { state ->
-                if (!started || turn.accepted || continuing || mismatch.started) return@collect
+                if (!started || turn.accepted || (writeHandled && !awaitingTime) || continuing || mismatch.started) return@collect
+                // Cleanup may publish IDLE immediately before the result callback or
+                // a more specific failure. Let that transition win, including slot replies.
+                if (!state.active && state.error == null && wakeWindow.stage == Stage.CAPTURE) {
+                    kotlinx.coroutines.yield()
+                    if (speech.state.value !== state || wakeWindow.stage != Stage.CAPTURE ||
+                        turn.accepted || (writeHandled && !awaitingTime) || continuing || mismatch.started) return@collect
+                    status = R.string.locked_wake_no_result
+                }
+                if (awaitingTime && !state.active) {
+                    awaitingTime = false
+                    timeSlot = null
+                    question = null
+                }
                 // Capture cleanup can emit an idle state before the terminal error.
                 if (!state.active && state.error != null && state.speakerRejection == SpeakerReason.MISMATCH) {
                     status = R.string.speaker_mismatch
@@ -171,6 +232,14 @@ class EtaLockedWakeActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Never associate a replacement launch with the previous capture or preview.
+        lockedWriteWakeProofs.take(intent.getStringExtra(EXTRA_LOCKED_TODO_PROOF))
+        intent.removeExtra(EXTRA_LOCKED_TODO_PROOF)
+        close("new_intent")
+    }
+
     override fun onResume() {
         super.onResume()
         resumed = true
@@ -188,7 +257,8 @@ class EtaLockedWakeActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // ColorOS reports userLeaving=true for the initial sleep pause too.
-        if (!continuing && (started || foreground && interactive && hasWindowFocus())) close("user_leave")
+        if (continuing && clockExit != null) close("clock_user_leave")
+        else if (!continuing && (started || foreground && interactive && hasWindowFocus())) close("user_leave")
     }
 
     override fun onPause() {
@@ -216,8 +286,9 @@ class EtaLockedWakeActivity : ComponentActivity() {
         if (started) {
             if (!allowed) return close("revoked")
             if (!interactive) return close("non_interactive")
-            if (reply.revoked() || mismatch.revoked()) return close("reply_revoked")
-            if (question != null && !LockedWakeOptions.enabled(this)) return close("question_revoked")
+            if (reply.revoked() || mismatch.revoked() || timePrompt.revoked()) return close("reply_revoked")
+            if (answerSkill?.let { !LockedWakeOptions.enabled(this, it) } == true) return close("question_revoked")
+            if (timeSlot?.let { !writeAllowed(LockedWriteSkill.TODO, it.proof) } == true) return close("slot_revoked")
             if (continuing) transferIfUnlocked()
             else if (!foreground) close("focus_lost")
             else if ((turn.accepted || wakeWindow.stage == Stage.CAPTURE) && !canCapture()) close("result_revoked")
@@ -255,6 +326,7 @@ class EtaLockedWakeActivity : ComponentActivity() {
         setStage(Stage.IDLE)
         question = null
         answer = null
+        clockExit = null
         transcript = null
         if (registered) {
             unregisterReceiver(screenOff)
@@ -301,12 +373,15 @@ class EtaLockedWakeActivity : ComponentActivity() {
         }
     }
 
-    private fun listen() {
+    private fun listen(timeReply: Boolean = false) {
         val settings = config?.takeIf { it.recognitionEnabled && it.asr.isLocal } ?: return close("settings_revoked")
+        if (!timeReply) writeCaptureConfig = settings
+        else if (writeCaptureConfig != settings || writeRevisionRevoked) return close("slot_revoked")
         speech.start(
-            settings = settings.copy(refineTranscript = false, autoSendSilenceMs = settings.autoSendSilenceMs.takeIf { it > 0 } ?: 900),
+            settings = settings.copy(refineTranscript = false, autoSendSilenceMs = wakeCommandPauseMs(settings.autoSendSilenceMs)),
             captureAllowed = WakeCaptureGuard(::canCapture),
-            localOnly = true,
+            localOnly = true, lockedTimeReply = timeReply,
+            wakeReferenceToken = if (timeReply) null else wakeReferenceToken.also { wakeReferenceToken = null },
         )
     }
 
@@ -338,27 +413,96 @@ class EtaLockedWakeActivity : ComponentActivity() {
         }
     }
 
-    private fun onRecognized(text: String) {
-        if (mismatch.started || expired() || !canCapture()) return
-        val route = turn.accept(text, LockedWakeOptions.enabled(this)) ?: return
+    private fun onRecognized(text: String, verifiedSpeakerRevision: Long?) {
+        if (mismatch.started || expired() || !canCapture() || turn.accepted) return
+        if (writeHandled) {
+            // No dispatch or fallback to a new utterance while filling the one missing slot.
+            val pending = timeSlot?.takeIf { awaitingTime } ?: return
+            timeSlot = null
+            awaitingTime = false
+            question = null
+            val proof = pending.proof
+            val completed = pending.command.take(text, ZonedDateTime.now(), !clockTimeChanged &&
+                proof.acceptsCommand(verifiedSpeakerRevision) && writeAllowed(LockedWriteSkill.TODO, proof))
+            if (completed == null) {
+                status = R.string.locked_reminder_invalid
+                setStage(Stage.RESULT)
+                return
+            }
+            return runReminder(completed, verifiedSpeakerRevision, proof)
+        }
+        val recognition = LockedWakeClockCommand.recognize(text)
+        val clock = recognition.command
+        val alarmLike = clock == null && LockedWakeClockCommand.isAlarmLike(text)
+        val isOther = clock == null && !alarmLike
+        val todo = if (isOther) LockedWakeTodoCommand.recognize(text) else null
+        val reminder = if (isOther && todo != null) LockedReminderCommand.parse(text, ZonedDateTime.now()) else null
+        val control = if (isOther && todo == null) LockedDailyControl.parse(text) else null
+        if (clock != null || alarmLike || todo != null || control != null) {
+            writeHandled = true
+            val proof = writeWakeProof
+            writeWakeProof = null
+            val title = (todo as? LockedWakeTodoCommand.Create)?.title
+            val skill = when (clock) {
+                is LockedWakeClockCommand.Alarm -> LockedWriteSkill.ALARM
+                is LockedWakeClockCommand.Timer -> LockedWriteSkill.TIMER
+                null -> when {
+                    title != null || reminder != null -> LockedWriteSkill.TODO
+                    control != null -> LockedWriteSkill.CONTROL
+                    else -> null
+                }
+            }
+            if (proof == null || skill == null || !proof.acceptsCommand(verifiedSpeakerRevision) || !writeAllowed(skill, proof)
+            ) {
+                setStage(Stage.RESULT)
+                status = when {
+                    alarmLike -> when (recognition.alarmIssue) {
+                        LockedWakeClockCommand.AlarmIssue.TIME_REQUIRED -> R.string.locked_alarm_time_required
+                        LockedWakeClockCommand.AlarmIssue.DAY_PART_REQUIRED -> R.string.locked_alarm_day_part_required
+                        LockedWakeClockCommand.AlarmIssue.DATE_UNSUPPORTED -> R.string.locked_alarm_date_unsupported
+                        null -> R.string.locked_alarm_phrase_unsupported
+                    }
+                    clock is LockedWakeClockCommand.Alarm && !LockedWakeOptions.writeOptedIn(this, LockedWriteSkill.ALARM) ->
+                        R.string.locked_alarm_skill_disabled
+                    clock is LockedWakeClockCommand.Alarm -> R.string.locked_alarm_voiceprint_required
+                    skill != null && !LockedWakeOptions.writeOptedIn(this, skill) -> R.string.locked_daily_disabled
+                    skill != null -> R.string.locked_clock_not_run
+                    todo == LockedWakeTodoCommand.Reminder.TIME_REQUIRED -> R.string.locked_todo_reminder_time_required
+                    todo == LockedWakeTodoCommand.Reminder.SCHEDULING_UNAVAILABLE -> R.string.locked_todo_reminder_unavailable
+                    clock == null -> R.string.locked_todo_not_run
+                    else -> R.string.locked_clock_not_run
+                }
+                return
+            }
+            if (reminder != null) return runReminder(reminder, verifiedSpeakerRevision, proof)
+            val permit = LockedWritePermit(proof, verifiedSpeakerRevision, skill)
+            when {
+                control != null -> runControl(text, control, permit, proof)
+                clock != null -> runClock(clock, skill, permit, proof, recognition.dayOffset)
+                else -> runTodo(text, checkNotNull(title), permit, proof)
+            }
+            return
+        }
+        writeWakeProof = null
+        val route = turn.accept(text) { LockedWakeOptions.enabled(this, it) } ?: return
         transcript = text
         if (route == Route.DRAFT) {
             setStage(Stage.RESULT)
             status = R.string.locked_wake_ready
             return
         }
+        val skill = route.skill ?: return
         setStage(Stage.WAITING)
-        if (!resumed || !hasWindowFocus() || !LockedWakeOptions.enabled(this)) return close("question_revoked")
+        if (!resumed || !hasWindowFocus() || !LockedWakeOptions.enabled(this, skill)) return close("question_revoked")
+        answerSkill = skill
         question = text
         status = R.string.locked_wake_countdown
         answerJob = scope.launch {
             try {
                 // Provider can call this off-main; foreground mirrors resume + window focus.
                 val activity = this@EtaLockedWakeActivity
-                val forecast = route is Route.Weather && LockedWakeOptions.weatherEnabled(activity)
                 val allowed = {
-                    isActive && !expired() && canCapture() && LockedWakeOptions.enabled(activity) &&
-                        (!forecast || LockedWakeOptions.weatherEnabled(activity))
+                    isActive && !expired() && canCapture() && LockedWakeOptions.enabled(activity, skill)
                 }
                 val confirmed = preview.awaitSubmission(
                     allowed = { resumed && hasWindowFocus() && question == text && allowed() },
@@ -370,11 +514,7 @@ class EtaLockedWakeActivity : ComponentActivity() {
                     Route.DRAFT -> return@launch
                     Route.QUESTION -> lockedWakeShortAnswer(LockedWakeQuestion.ask(text, allowed), text)
                     is Route.Local -> route.answer
-                    is Route.Weather -> if (forecast) {
-                        LockedWakeWeather.forecast(activity, route.daysAhead, allowed)
-                    } else {
-                        "请先解锁，在语音唤醒设置中开启锁屏天气查询。"
-                    }
+                    is Route.Weather -> LockedWakeWeather.forecast(activity, route.daysAhead, allowed)
                 }
                 if (!isActive) return@launch
                 if (!allowed()) return@launch close("question_revoked")
@@ -384,7 +524,7 @@ class EtaLockedWakeActivity : ComponentActivity() {
                     return@launch
                 }
                 transcript = null
-                answer = if (forecast) "$short\n来源：Open-Meteo" else short
+                answer = if (route is Route.Weather) getString(R.string.locked_skill_weather_source, short) else short
                 status = R.string.locked_wake_answered
                 val audible = { allowed() && WakeReplyRecording.builtinEnabled(activity) }
                 if (!audible()) return@launch
@@ -405,7 +545,221 @@ class EtaLockedWakeActivity : ComponentActivity() {
         }
     }
 
+    private fun writeAllowed(skill: LockedWriteSkill, proof: LockedWriteRevision): Boolean =
+        resumed && foreground && hasWindowFocus() && !expired() && canCapture() && writeProofValid(skill, proof)
+
+    private fun writeProofValid(skill: LockedWriteSkill, proof: LockedWriteRevision): Boolean =
+        !writeRevisionRevoked && writeCaptureConfig != null && writeCaptureConfig == config &&
+            proof.permits(skill, LockedWakeOptions.writeRevision(this))
+
+    private fun runControl(text: String, control: LockedDailyControl, permit: LockedWritePermit, proof: LockedWriteRevision) {
+        val activity = this
+        question = text
+        status = R.string.locked_wake_thinking
+        setStage(Stage.WAITING)
+        answerJob = scope.launch {
+            val result = LockedDailyAndroid.perform(activity, control) {
+                permit.take(LockedWakeOptions.writeRevision(activity), previewComplete = true) {
+                    isActive && question == text && writeAllowed(LockedWriteSkill.CONTROL, proof)
+                }
+            }
+            if (!isActive || !writeAllowed(LockedWriteSkill.CONTROL, proof)) return@launch close("control_revoked")
+            answer = result
+            status = if (result == null) R.string.locked_daily_unavailable else R.string.locked_wake_answered
+            setStage(Stage.RESULT)
+        }
+    }
+
+    private fun runReminder(command: LockedReminderCommand, verified: Long?, proof: LockedWriteRevision) {
+        val activity = this
+        val target = command.at
+        if (target != null) {
+            val whenText = target.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm VV", Locale.ROOT))
+            val alert = EtaLocalTodos.alertTime(target.toInstant().toEpochMilli(), System.currentTimeMillis())
+            val params = getString(if (alert == target.toInstant().toEpochMilli()) R.string.locked_reminder_preview
+                else R.string.locked_reminder_early, whenText, command.title)
+            clockPreview = true
+            return runTodo(params, command.title, LockedWritePermit(proof, verified, LockedWriteSkill.TODO), proof, target, alert)
+        }
+        if (timePrompt.started || clockTimeChanged) return close("slot_revoked")
+        val day = when (java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(command.zone), command.day)) {
+            0L -> getString(R.string.locked_reminder_today)
+            1L -> getString(R.string.locked_reminder_tomorrow)
+            2L -> getString(R.string.locked_reminder_day_after)
+            else -> command.day.toString()
+        }
+        val prompt = getString(R.string.locked_reminder_ask, day)
+        val pending = TimeSlot(LockedReminderFollowUp(command), proof)
+        timeSlot = pending
+        question = prompt
+        status = R.string.locked_reminder_prompt
+        setStage(Stage.WAITING)
+        answerJob = scope.launch {
+            delay(WakeReplyRecording.DRAIN_MS)
+            val ready = timePrompt.prepare(
+                enabled = { WakeReplyRecording.builtinEnabled(activity) },
+                allowed = { timeSlot === pending && !clockTimeChanged && writeAllowed(LockedWriteSkill.TODO, proof) },
+                speak = { allowed -> WakeReplyRecording.speakBuiltin(activity, prompt,
+                    beforeFocus = {}, afterFocus = {}, allowed = allowed) },
+                drain = { if (WakeReplyRecording.suppressesWakeDetection()) delay(WakeReplyRecording.DRAIN_MS) },
+            )
+            if (!ready || !isActive || timeSlot !== pending) return@launch close("slot_revoked")
+            awaitingTime = true
+            status = R.string.locked_wake_starting
+            setStage(Stage.CAPTURE)
+            listen(timeReply = true)
+        }
+    }
+
+    private fun runTodo(text: String, title: String, permit: LockedWritePermit, proof: LockedWriteRevision,
+                        target: ZonedDateTime? = null, alert: Long? = null) {
+        question = text
+        status = if (target == null) R.string.locked_todo_countdown else R.string.locked_clock_countdown
+        setStage(Stage.WAITING)
+        answerJob = scope.launch {
+            val confirmed = preview.awaitSubmission(
+                allowed = { isActive && question == text && writeAllowed(LockedWriteSkill.TODO, proof) }, tick = { seconds = it },
+            )
+            if (!confirmed) {
+                if (isActive) close("todo_revoked")
+                return@launch
+            }
+            val result = EtaLocalTodos.createFromLockedTurn(this@EtaLockedWakeActivity, title, target?.toInstant()?.toEpochMilli(), alert) {
+                permit.take(LockedWakeOptions.writeRevision(this@EtaLockedWakeActivity), previewComplete = confirmed) {
+                    isActive && question == text && writeAllowed(LockedWriteSkill.TODO, proof) &&
+                        (target == null || !clockTimeChanged && target.zone == java.time.ZoneId.systemDefault() &&
+                            target.isAfter(ZonedDateTime.now().plusSeconds(1)))
+                }
+            }
+            if (target == null) question = null
+            status = when (result) {
+                EtaLocalTodos.Creation.CREATED -> if (target == null) R.string.locked_todo_created else R.string.locked_reminder_created
+                EtaLocalTodos.Creation.DUPLICATE -> R.string.locked_reminder_duplicate
+                EtaLocalTodos.Creation.UNAVAILABLE -> R.string.locked_reminder_unavailable
+                EtaLocalTodos.Creation.UNKNOWN -> R.string.locked_reminder_unknown
+                EtaLocalTodos.Creation.FULL -> R.string.locked_todo_full
+                EtaLocalTodos.Creation.DENIED -> R.string.locked_todo_not_run
+                EtaLocalTodos.Creation.FAILED -> R.string.locked_todo_failed
+            }
+            setStage(Stage.RESULT)
+        }
+    }
+
+    private fun runClock(
+        command: LockedWakeClockCommand, skill: LockedWriteSkill, permit: LockedWritePermit, proof: LockedWriteRevision,
+        dayOffset: Int?,
+    ) {
+        val planned = if (command is LockedWakeClockCommand.Alarm) {
+            clockTimeChanged = false
+            LockedAlarmDispatch.target(command, dayOffset, ZonedDateTime.now()) ?: run {
+                status = if (command.explicitDay) R.string.locked_alarm_date_unsupported else R.string.locked_alarm_time_changed
+                setStage(Stage.RESULT)
+                return
+            }
+        } else null
+        val params = when (command) {
+            is LockedWakeClockCommand.Alarm -> getString(R.string.locked_alarm_preview, checkNotNull(planned).toLocalDate(), command.time)
+            is LockedWakeClockCommand.Timer -> getString(R.string.locked_timer_preview,
+                String.format(Locale.ROOT, "%02d:%02d:%02d", command.seconds / 3600, command.seconds / 60 % 60, command.seconds % 60))
+        }
+        clockPreview = true
+        question = params
+        status = R.string.locked_clock_countdown
+        setStage(Stage.WAITING)
+        answerJob = scope.launch {
+            fun allowed() = isActive && question == params && writeAllowed(skill, proof)
+            val confirmed = preview.awaitSubmission(allowed = ::allowed, tick = { seconds = it })
+            if (!confirmed) {
+                if (isActive) close("clock_revoked")
+                return@launch
+            }
+            val activity = this@EtaLockedWakeActivity
+            fun authorize() = permit.take(LockedWakeOptions.writeRevision(activity), previewComplete = confirmed, allowed = ::allowed)
+            status = when (command) {
+                is LockedWakeClockCommand.Alarm -> {
+                    val result = ClockOperations.createFromLockedTurn(
+                        activity, command.time.hour, command.time.minute,
+                        stillAtPreviewTime = { !clockTimeChanged && command.nextOccurrence(ZonedDateTime.now()) == planned },
+                        authorize = ::authorize,
+                    )
+                    val notice = when (result) {
+                        ClockOperations.LockedCreation.CREATED -> R.string.locked_alarm_created
+                        ClockOperations.LockedCreation.DENIED -> R.string.locked_clock_not_run
+                        ClockOperations.LockedCreation.DUPLICATE -> R.string.locked_alarm_duplicate
+                        ClockOperations.LockedCreation.PERMISSION -> R.string.locked_alarm_permission
+                        ClockOperations.LockedCreation.UNSUPPORTED -> R.string.locked_alarm_unsupported
+                        ClockOperations.LockedCreation.PROVIDER_NOT_SYSTEM -> R.string.locked_alarm_open_unavailable
+                        ClockOperations.LockedCreation.TIME_CHANGED -> R.string.locked_alarm_time_changed
+                        ClockOperations.LockedCreation.UNKNOWN -> R.string.locked_alarm_unknown
+                    }
+                    if (!result.mayOfferManualList) notice else {
+                        val target = checkNotNull(planned)
+                        when (LockedAndroidAlarm.dispatch(activity, target, result.mayOfferManualList,
+                            stillCurrent = { !clockTimeChanged && command.nextOccurrence(ZonedDateTime.now()) == target },
+                            authorize = ::authorize,
+                        )) {
+                            LockedAlarmDispatch.Result.SENT -> R.string.locked_alarm_sent
+                            LockedAlarmDispatch.Result.DUPLICATE -> R.string.locked_alarm_duplicate
+                            LockedAlarmDispatch.Result.DENIED -> R.string.locked_clock_not_run
+                            LockedAlarmDispatch.Result.TIME_CHANGED -> R.string.locked_alarm_time_changed
+                            LockedAlarmDispatch.Result.UNKNOWN -> R.string.locked_alarm_unknown
+                            LockedAlarmDispatch.Result.NO_HANDLER -> {
+                                val manual = if (result == ClockOperations.LockedCreation.PROVIDER_NOT_SYSTEM)
+                                    R.string.locked_alarm_manual_only else notice
+                                if (command.explicitDay) notice else offerClockExit(command, target, proof, params, notice, manual)
+                            }
+                        }
+                    }
+                }
+                is LockedWakeClockCommand.Timer -> when (LockedWakeTimer.start(activity, command.seconds, ::authorize)) {
+                    LockedWakeTimer.Result.SENT -> R.string.locked_timer_sent
+                    LockedWakeTimer.Result.STARTED -> R.string.locked_timer_started
+                    LockedWakeTimer.Result.DENIED -> R.string.locked_clock_not_run
+                    LockedWakeTimer.Result.EXACT_ALARM -> R.string.locked_timer_exact_permission
+                    LockedWakeTimer.Result.NOTIFICATIONS -> R.string.locked_timer_notification_permission
+                    LockedWakeTimer.Result.UNAVAILABLE -> R.string.locked_timer_unavailable
+                    LockedWakeTimer.Result.UNKNOWN -> R.string.locked_timer_unknown
+                }
+            }
+            setStage(Stage.RESULT)
+        }
+    }
+
+    private fun offerClockExit(
+        command: LockedWakeClockCommand.Alarm, planned: ZonedDateTime, proof: LockedWriteRevision, params: String,
+        unavailableNotice: Int, manualNotice: Int,
+    ): Int {
+        val handoff = LockedWakeAlarmHandoff(command, planned)
+        if (clockTimeChanged || !handoff.matchesPreview(ZonedDateTime.now())) return R.string.locked_alarm_time_changed
+        if (question != params || !writeAllowed(LockedWriteSkill.ALARM, proof)) return R.string.locked_clock_not_run
+        val component = resolveClockList() ?: return unavailableNotice
+        clockExit = ClockExit(handoff, component, proof, params, manualNotice)
+        return manualNotice
+    }
+
+    private fun resolveClockList(): ComponentName? {
+        val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).setPackage(COLOROS_CLOCK_PACKAGE)
+        val activity = packageManager.resolveActivity(
+            intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+        )?.activityInfo ?: return null
+        if (!activity.exported || activity.packageName != COLOROS_CLOCK_PACKAGE ||
+            activity.permission?.let { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } == true
+        ) return null
+        return ComponentName(activity.packageName, activity.name)
+    }
+
     private fun continueAfterUnlock() {
+        clockExit?.let { exit ->
+            if (continuing || !canOpenClock) return
+            if (clockTimeChanged || !exit.handoff.matchesPreview(ZonedDateTime.now())) {
+                clockExit = null
+                status = R.string.locked_alarm_time_changed
+                return
+            }
+            if (question != exit.previewText || !writeAllowed(LockedWriteSkill.ALARM, exit.proof)) return close()
+            requestUnlock()
+            return
+        }
         if (status != R.string.locked_wake_ready && status != R.string.locked_wake_unavailable) return
         if (!foreground || continuing || transcript == null || expired() || !interactive || !authorized() || !localConfigured) {
             close()
@@ -417,11 +771,17 @@ class EtaLockedWakeActivity : ComponentActivity() {
             return
         }
         question = null
+        answerSkill = null
+        requestUnlock()
+    }
+
+    private fun requestUnlock() {
         continuing = true
         setStage(Stage.IDLE)
         status = R.string.locked_wake_unlocking
         val keyguard = guard ?: return close()
         if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
+            if (clockExit != null) return close("clock_already_unlocked")
             dismissalConfirmed = true
             transferIfUnlocked()
             return
@@ -439,13 +799,50 @@ class EtaLockedWakeActivity : ComponentActivity() {
     }
 
     private fun transferIfUnlocked() {
-        if (!continuing || !dismissalConfirmed || !foreground || isFinishing || isDestroyed) return
+        if (!continuing || isFinishing || isDestroyed) return
+        clockExit?.let { return transferToClock(it) }
+        if (!dismissalConfirmed || !foreground) return
         if (expired() || !localConfigured || !authorized()) return close()
         if (!mayPresentWakeEntry(WakeMode.ALWAYS)) return
         val text = transcript ?: return close()
         transcript = null
         EtaAssistantOverlayService.showLockedWakeDraft(this, text)
         close("draft")
+    }
+
+    private fun transferToClock(exit: ClockExit) {
+        val keyguard = guard ?: return close("clock_guard_missing")
+        val focused = resumed && foreground && hasWindowFocus()
+        val component = if (focused && dismissalConfirmed) resolveClockList() else null
+        val decision = exit.handoff.afterUnlock(
+            now = ZonedDateTime.now(),
+            valid = !expired() && !clockTimeChanged && interactive && authorized() && localConfigured &&
+                question == exit.previewText && writeProofValid(LockedWriteSkill.ALARM, exit.proof),
+            dismissed = dismissalConfirmed, focused = focused,
+            locked = keyguard.isKeyguardLocked || keyguard.isDeviceLocked,
+        )
+        when (decision) {
+            LockedWakeAlarmHandoff.Decision.WAIT -> return
+            LockedWakeAlarmHandoff.Decision.STOP -> return close("clock_exit_revoked")
+            LockedWakeAlarmHandoff.Decision.TIME_CHANGED -> {
+                if (focused && dismissalConfirmed && !keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
+                    Toast.makeText(this, R.string.locked_alarm_time_changed, Toast.LENGTH_SHORT).show()
+                }
+                return close("clock_time_changed")
+            }
+            LockedWakeAlarmHandoff.Decision.OPEN -> Unit
+        }
+        // SHOW_ALARMS has no creation extras; never submit SET_ALARM on this path.
+        val opened = component != null && component == exit.component && try {
+            startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!opened) Toast.makeText(this, R.string.locked_alarm_open_unavailable, Toast.LENGTH_SHORT).show()
+        close(if (opened) "clock_open_requested" else "clock_open_unavailable")
     }
 
     private fun expired() = wakeWindow.expired(SystemClock.elapsedRealtime())
@@ -464,6 +861,10 @@ class EtaLockedWakeActivity : ComponentActivity() {
         setStage(Stage.IDLE)
         if (isFinishing || isDestroyed) return
         Log.d(TAG, "close:$reason")
+        writeWakeProof = null
+        timeSlot = null
+        awaitingTime = false
+        clockExit = null
         transcript = null
         foreground = false
         question = null
@@ -488,6 +889,8 @@ class EtaLockedWakeActivity : ComponentActivity() {
                     LockedWakePanel(
                         status = status,
                         question = question,
+                        clockPreview = clockPreview,
+                        canOpenClock = canOpenClock,
                         seconds = seconds,
                         onQuestionDrawn = {
                             // Start no earlier than the frame following the first full draw.
@@ -510,6 +913,7 @@ class EtaLockedWakeActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "EtaLockedWake"
+        const val COLOROS_CLOCK_PACKAGE = "com.coloros.alarmclock"
     }
 }
 
@@ -518,6 +922,8 @@ class EtaLockedWakeActivity : ComponentActivity() {
 private fun LockedWakePanel(
     status: Int,
     question: String?,
+    clockPreview: Boolean,
+    canOpenClock: Boolean,
     seconds: Int,
     onQuestionDrawn: () -> Unit,
     answer: String?,
@@ -546,9 +952,12 @@ private fun LockedWakePanel(
         R.string.locked_wake_recognizing -> EtaSpeechPhase.RECOGNIZING
         else -> EtaSpeechPhase.IDLE
     }
-    val counting = status == R.string.locked_wake_countdown
-    val error = !counting && !active && !ready && status != R.string.locked_wake_unlocking &&
-        status != R.string.locked_wake_thinking && status != R.string.locked_wake_answered
+    val clockCounting = status == R.string.locked_clock_countdown
+    val counting = status == R.string.locked_wake_countdown || status == R.string.locked_todo_countdown || clockCounting
+    val clockSuccess = status == R.string.locked_alarm_created || status == R.string.locked_timer_started
+    val error = !clockSuccess && status != R.string.locked_reminder_created && status != R.string.locked_reminder_prompt &&
+        status != R.string.locked_alarm_sent && status != R.string.locked_timer_sent && !counting && !active && !ready && status != R.string.locked_wake_unlocking &&
+        status != R.string.locked_wake_thinking && status != R.string.locked_wake_answered && status != R.string.locked_todo_created
     val label = when {
         error -> R.string.locked_wake_error
         ready -> R.string.locked_wake_ready
@@ -577,7 +986,7 @@ private fun LockedWakePanel(
                     text = question,
                     colors = colors,
                     notice = true,
-                    heading = stringResource(R.string.locked_wake_your_question),
+                    heading = stringResource(if (clockPreview) R.string.locked_clock_preview_heading else R.string.locked_wake_your_question),
                     modifier = Modifier.weight(1f, fill = false).padding(bottom = 12.dp)
                         .drawWithContent {
                             drawContent()
@@ -593,6 +1002,17 @@ private fun LockedWakePanel(
                     notice = answer == null,
                     modifier = Modifier.weight(1f, fill = false).padding(bottom = 14.dp),
                 )
+            }
+            if (canOpenClock) {
+                val shape = RoundedCornerShape(24.dp)
+                Box(
+                    modifier = Modifier.padding(bottom = 8.dp).heightIn(min = 48.dp)
+                        .background(colors.content, shape).border(1.dp, colors.chipStroke, shape)
+                        .clickable(role = Role.Button, onClick = onContinue).padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(stringResource(R.string.locked_alarm_open_after_unlock), color = colors.inputPrimary, fontSize = 15.sp)
+                }
             }
             AssistantVoiceEntry(
                 speech = EtaSpeechState(phase = phase),

@@ -120,13 +120,25 @@ internal object SettingsDataStore {
                 if (cause is IOException) emit(emptyPreferences()) else throw cause
             }
             .map { prefs ->
-                prefs[SUBAGENT_SETTINGS]?.let { raw ->
-                    runCatching {
-                        speechJson.decodeFromString<SubagentSettings>(raw)
-                            .let { it.copy(commander = it.commander.migrateBuiltInDefaults()) }
-                    }.getOrNull()
-                } ?: SubagentSettings()
+                prefs[SUBAGENT_SETTINGS]?.let { raw -> runCatching { decodeSubagentSettings(raw) }.getOrNull() }
+                    ?: SubagentSettings()
             }
+    }
+
+    private fun decodeSubagentSettings(raw: String) = speechJson.decodeFromString<SubagentSettings>(raw)
+        .let { it.copy(commander = it.commander.migrateBuiltInDefaults()) }
+
+    /** Never replace concurrent policy edits with the snapshot used to display a confirmation. */
+    suspend fun compareAndSetSubagentSettings(expected: SubagentSettings, next: SubagentSettings): Boolean {
+        ensureInitialized()
+        var applied = false
+        dataStore.edit { prefs ->
+            val raw = prefs[SUBAGENT_SETTINGS] ?: return@edit
+            if (decodeSubagentSettings(raw) != expected) return@edit
+            prefs[SUBAGENT_SETTINGS] = speechJson.encodeToString(next)
+            applied = true
+        }
+        return applied
     }
 
     suspend fun subagentSettings(): SubagentSettings = subagentSettingsFlow().first()

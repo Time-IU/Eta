@@ -268,7 +268,7 @@ class AppThemeAndScreensTest {
                             )
                             12 -> AgentMemoryScreen(state = memoryState, onAction = {})
                             13 -> SpeechSettingsScreen(onBack = { backPressedCount++ }, onNavigate = {})
-                            14 -> SpeechRecognitionScreen(onBack = { backPressedCount++ }, onOpenOss = {})
+                            14 -> SpeechRecognitionScreen(onBack = { backPressedCount++ }, onOpenOss = {}, onOpenLockedSkills = {})
                             15 -> SpeechSynthesisScreen(onBack = { backPressedCount++ })
                             16 -> SpeechOssScreen(onBack = { backPressedCount++ })
                             17 -> CommunityCatalogScreen(store = catalogStore, onNavigate = {}, onBack = { backPressedCount++ })

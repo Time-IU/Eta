@@ -1,0 +1,9 @@
+<resources>
+    <string name="enroll_scenes_hint">用平常的音量录三段，每段手动开始和停止。确认保存才会替换原声纹。</string>
+    <string name="enroll_close_pose">近讲 · 手持手机，距嘴约 20–30 厘米，正对手机自然说话。</string>
+    <string name="enroll_close_command">%1$s，帮我设一个明天早上七点的闹钟，再提醒我出门前带上钥匙。</string>
+    <string name="enroll_desk_pose">桌面 · 手机平放在约 50 厘米外的桌上，坐直面向手机，不用凑近。</string>
+    <string name="enroll_desk_command">%1$s，帮我查一下明天早上的天气，看看上班路上需不需要带伞。</string>
+    <string name="enroll_side_pose">偏侧 · 手机仍平放在约 50 厘米外的桌上，头向左或右转约 30 度，保持平常音量。</string>
+    <string name="enroll_side_command">%1$s，今天傍晚六点提醒我，下班回来的路上到超市买点牛奶和面包。</string>
+</resources>

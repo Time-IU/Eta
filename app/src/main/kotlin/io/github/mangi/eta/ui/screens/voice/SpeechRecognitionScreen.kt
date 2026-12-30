@@ -32,7 +32,7 @@ import io.github.mangi.eta.ui.components.SpeechLifecycle
 import io.github.mangi.eta.ui.components.rememberSpeechPermission
 
 @Composable
-internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) {
+internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit, onOpenLockedSkills: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { SpeechSettingsStore(context, scope, recognitionOnly = true) }
@@ -71,7 +71,7 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
                 )
             }
         }
-        item(key = "wake_word") { WakeWordSection(settings.recognitionEnabled) }
+        item(key = "wake_word") { WakeWordSection(settings.recognitionEnabled, onOpenLockedSkills) }
         if (settings.recognitionEnabled) item(key = "speaker_filter") { SpeakerFilterSection(settings.asr.isLocal) }
         if (settings.recognitionEnabled) {
             item(key = "service") {

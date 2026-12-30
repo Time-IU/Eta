@@ -58,6 +58,10 @@
         <package android:name="bin.mt.plus.canary" />
         <package android:name="com.vivo.ai.copilot" />
         <package android:name="com.google.android.googlequicksearchbox" />
+        <provider android:authorities="com.oplus.alarmclock.ai" />
+        <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+        <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
+        <package android:name="com.coloros.calendar" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -233,6 +237,7 @@
 
         <activity
             android:name=".agent.voice.EtaLockedWakeActivity"
+            android:persistableMode="persistNever"
             android:exported="false"
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
@@ -340,6 +345,20 @@
             android:exported="true"
             android:grantUriPermissions="false"
             android:permission="android.permission.MANAGE_ACCESSIBILITY" />
+
+        <receiver android:name=".agent.voice.LockedWakeReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".agent.voice.LockedWakeTimerReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".agent.scheduler.ScheduledTaskAlarmReceiver"

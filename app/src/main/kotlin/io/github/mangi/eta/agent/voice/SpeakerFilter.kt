@@ -62,11 +62,12 @@ internal object SpeakerFilter {
     suspend fun captureSegment(
         context: Context,
         stop: CompletableDeferred<Unit>,
+        scene: EnrollmentScene,
         onProgress: (Int) -> Unit,
     ): FloatArray {
         val pcm = ByteArray(SpeechRecorder.MAX_BYTES)
         try {
-            val length = recordSegment(context, stop, pcm, onProgress)
+            val length = recordSegment(context, stop, pcm, scene, onProgress)
             return withContext(Dispatchers.Default) {
                 val audio = prepareSpeakerAudio(pcm, length)
                 try {
@@ -81,6 +82,7 @@ internal object SpeakerFilter {
         context: Context,
         stop: CompletableDeferred<Unit>,
         pcm: ByteArray,
+        scene: EnrollmentScene,
         onProgress: (Int) -> Unit,
     ): Int {
         val parent = currentCoroutineContext().job
@@ -92,7 +94,7 @@ internal object SpeakerFilter {
             try {
                 check(withTimeoutOrNull(4_000L) { wakeCaptureMutex.lock(owner); true } == true)
                 return coroutineScope {
-                    val recorder = SpeechRecorder()
+                    val recorder = SpeechRecorder(nearSpeech = scene.nearSpeech)
                     val producer = launch { recorder.record({}, {}) }
                     try {
                         collectSpeakerSegment(
@@ -119,24 +121,29 @@ internal object SpeakerFilter {
     suspend fun requireMatch(
         context: Context,
         pcm: ByteArray,
+        timeReply: Boolean = false,
         onDiagnostic: (SpeakerDiagnostic) -> Unit = {},
-    ) = match(context, pcm, thresholds(context), wakeKeyword = false, onDiagnostic = onDiagnostic)
+    ) = match(context, pcm, thresholds(context), wakeKeyword = false, timeReply = timeReply, onDiagnostic = onDiagnostic)
 
     suspend fun requireWakeKeywordMatch(
         context: Context,
         pcm: ByteArray,
         settings: SpeakerThresholds,
         report: (SpeakerDiagnostic) -> Unit,
-    ) = match(context, pcm, settings, wakeKeyword = true, onDiagnostic = report)
+        onReference: ((WakeReference) -> Unit)? = null,
+    ) = match(context, pcm, settings, wakeKeyword = true, onDiagnostic = report, onReference = onReference)
 
     private suspend fun match(
         context: Context,
         pcm: ByteArray,
         settings: SpeakerThresholds,
         wakeKeyword: Boolean,
+        timeReply: Boolean = false,
         onDiagnostic: (SpeakerDiagnostic) -> Unit,
+        onReference: ((WakeReference) -> Unit)? = null,
     ) {
         val threshold = settings.threshold(wakeKeyword)
+        val job = currentCoroutineContext().job
         val result = try {
             withModel(context) { model ->
                 val audio = prepareSpeakerAudio(pcm)
@@ -159,11 +166,19 @@ internal object SpeakerFilter {
                     if (template == null) {
                         SpeakerDiagnostic(SpeakerReason.INVALID_TEMPLATE, threshold, audio.voicedMs)
                     } else {
-                        val job = currentCoroutineContext().job
-                        evaluateSpeaker(audio, threshold, template, wakeKeyword = wakeKeyword) {
-                            job.ensureActive()
-                            extractEmbedding(model, it)
-                        }
+                        // WakeSpeakerWindow holds at most four seconds: one scoring window.
+                        var vector: FloatArray? = null
+                        try {
+                            val diagnostic = evaluateSpeaker(audio, threshold, template, wakeKeyword = wakeKeyword, timeReply = timeReply) {
+                                job.ensureActive()
+                                vector?.fill(0f)
+                                extractEmbedding(model, it).also { result -> vector = result }
+                            }
+                            if (diagnostic.accepted && diagnostic.windows == 1 && onReference != null) {
+                                vector?.let { onReference(WakeReference(it.copyOf(), audio.rawRms)) }
+                            }
+                            diagnostic
+                        } finally { vector?.fill(0f) }
                     }
                 } finally { audio.samples.fill(0f) }
             }
@@ -183,12 +198,23 @@ internal object SpeakerFilter {
         }
     }
 
-    private suspend fun <T> withModel(context: Context, block: suspend (SpeakerEmbeddingExtractor) -> T): T = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            val model = SpeakerEmbeddingExtractor(context.assets, SpeakerEmbeddingExtractorConfig(model = "eta-speaker/campplus.onnx"))
-            try { block(model) } finally { model.release() }
-        }
+    private var extractor: SpeakerEmbeddingExtractor? = null
+    private val extractorLock = Any()
+
+    private fun <T> useExtractor(context: Context, block: (SpeakerEmbeddingExtractor) -> T): T = synchronized(extractorLock) {
+        val model = extractor ?: SpeakerEmbeddingExtractor(
+            context.applicationContext.assets, SpeakerEmbeddingExtractorConfig(model = "eta-speaker/campplus.onnx"),
+        ).also { extractor = it }
+        block(model)
     }
+
+    private suspend fun <T> withModel(context: Context, block: (SpeakerEmbeddingExtractor) -> T): T = mutex.withLock {
+        withContext(Dispatchers.IO) { useExtractor(context, block) }
+    }
+
+    /** Blocking. Caller owns and clears the returned vector. */
+    fun commandEmbedding(context: Context, samples: FloatArray): FloatArray =
+        useExtractor(context) { extractEmbedding(it, samples) }
 
     private fun extractEmbedding(model: SpeakerEmbeddingExtractor, samples: FloatArray): FloatArray {
         val stream = model.createStream()
@@ -196,7 +222,12 @@ internal object SpeakerFilter {
             stream.acceptWaveform(samples, 16000)
             stream.inputFinished()
             check(model.isReady(stream))
-            return model.compute(stream).also { check(it.size == model.dim() && speakerCosine(it, it) > 0.99) }
+            return model.compute(stream).also {
+                if (it.size != model.dim() || !(speakerCosine(it, it) > 0.99)) {
+                    it.fill(0f)
+                    error("Invalid speaker embedding")
+                }
+            }
         } finally { stream.release() }
     }
 }

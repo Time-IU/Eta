@@ -1,0 +1,15 @@
+<resources>
+    <string name="locked_todo_summary">只說日期會追問幾點。定時待辦由 Eta 提前 3 分鐘提醒，時間不足則到點提醒。無時間的待辦只記錄。</string>
+    <string name="locked_todo_empty">還沒有本機待辦。</string>
+    <string name="locked_todo_manage_failed">無法讀取或更新本機待辦。</string>
+    <string name="locked_todo_open">未完成</string>
+    <string name="locked_todo_done">已完成</string>
+    <string name="locked_todo_clear">清除已完成的待辦</string>
+    <string name="locked_todo_not_run">未執行鎖定畫面操作。</string>
+    <string name="locked_todo_reminder_time_required">請說明日期和事項，例如「提醒我明天買魚」。未建立提醒。</string>
+    <string name="locked_todo_reminder_unavailable">無法確認時間或事項，未建立。可說「提醒我後天早上八點買魚」。</string>
+    <string name="locked_todo_created">已新增至 Eta 本機待辦（無提醒）。</string>
+    <string name="locked_todo_full">本機待辦已滿，請解鎖後管理。</string>
+    <string name="locked_todo_failed">無法新增待辦。</string>
+    <string name="locked_todo_countdown">%1$d 秒後新增無提醒待辦</string>
+</resources>

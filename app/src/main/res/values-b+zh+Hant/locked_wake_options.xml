@@ -1,6 +1,17 @@
 <resources>
     <string name="locked_wake_direct_answers">鎖定畫面直接問答</string>
-    <string name="locked_wake_direct_answers_summary">僅將本句提問傳送至已設定的模型。旁人可能提問，也可能看到或聽到回覆。敏感操作需解鎖。</string>
+    <string name="locked_wake_direct_answers_summary">日常知識、計算、寫作等僅向已設定的模型傳送本次問題，不含歷史、記憶或工具。旁人可能聽到回覆。</string>
     <string name="locked_weather_title">鎖定畫面天氣查詢</string>
-    <string name="locked_weather_summary">僅查詢本地天氣時，將最近位置取整至 0.1° 後傳送至 Open-Meteo，不傳送提問內容。</string>
+    <string name="locked_weather_summary">查詢本地天氣時，將最近位置取整至 0.1° 後傳送至 Open-Meteo，不傳送提問內容。關閉技能或撤銷定位權限無法收回已傳送的資料。</string>
+    <string name="locked_skills_title">鎖定畫面技能</string>
+    <string name="locked_skills_note">需開啟鎖定畫面聆聽、本機辨識並設為系統助理。依下方開關直接處理。開啟聲紋時每段均需驗證；關閉後旁人也可能執行已開啟的技能。關鍵設定與 Root 仍需解鎖。</string>
+    <string name="locked_skill_time">查詢時間</string>
+    <string name="locked_skill_date">查詢日期和星期</string>
+    <string name="locked_skill_alarm">建立一次性鬧鐘</string>
+    <string name="locked_skill_alarm_reason">暫不可用：須確認喚醒詞及指令均通過聲紋驗證，且能在不開啟時鐘畫面的情況下建立並讀回確認新鬧鐘。</string>
+    <string name="locked_skill_timer">啟動計時器</string>
+    <string name="locked_skill_timer_reason">暫不可用：沒有可靠的鎖定畫面計時器介面。</string>
+    <string name="locked_skill_todo">待辦與定時提醒</string>
+    <string name="locked_skill_todo_reason">暫不可用：鎖定畫面待辦事項功能暫緩。</string>
+    <string name="locked_skill_weather_source">%1$s\n來源：Open-Meteo</string>
 </resources>

@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.display.dashboard.AgentLiveActivityBridge
+import io.github.mangi.eta.agent.display.dashboard.AgentLiveSpec
 import io.github.mangi.eta.agent.overlay.toolDisplayNameResource
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
@@ -53,8 +55,12 @@ internal object RunProgressNotifier {
         val runId: String,
         val conversationKey: String,
         var title: String,
+        val archivedSource: String,
+        val archivedKey: String,
         val startedAt: Long = System.currentTimeMillis(),
     ) {
+        var secondaryId: Int? = null
+        @Volatile var revision = 0L
         var step = "正在处理"
         var actionShort = "处理中"
         var stage = 1
@@ -73,7 +79,7 @@ internal object RunProgressNotifier {
     private val cards = LinkedHashMap<String, RunCard>()
 
     /** 灵屏接管的那几条会话：只有它们让位给仪表盘，其余照常发卡。 */
-    private val delegatedRuns = LinkedHashSet<String>()
+    private var dashboard: AgentLiveSpec? = null
 
     private var active = false
     private var idle = false
@@ -121,22 +127,41 @@ internal object RunProgressNotifier {
             return
         }
         if (runId.isBlank()) return
-        val changed = if (value) delegatedRuns.add(runId) else delegatedRuns.remove(runId)
-        if (changed && !value) post()
+        if (!value && dashboard?.runId == runId) updateDashboard(null)
+    }
+
+    // Dashboard effects can arrive after RunFinished. Never allocate an ID for a missing run.
+    fun updateDashboard(spec: AgentLiveSpec?) {
+        if (!isMainThread()) {
+            handler.post { updateDashboard(spec) }
+            return
+        }
+        if (spec != null && cards.values.none { it.runId == spec.runId }) return
+        val previous = dashboard?.runId
+        dashboard = spec
+        cards.values.filter { it.runId == previous || it.runId == spec?.runId }.forEach(::publishCard)
     }
 
     /** 记住这次运行属于哪个会话：卡片身份、点击落点、通知 ID 都按它定。 */
-    fun noteConversation(runId: String, conversationKey: String, title: String = "") {
+    fun noteConversation(
+        runId: String, conversationKey: String, title: String = "",
+        archivedSource: String = "", archivedKey: String = "",
+    ) {
         if (!isMainThread()) {
-            handler.post { noteConversation(runId, conversationKey, title) }
+            handler.post { noteConversation(runId, conversationKey, title, archivedSource, archivedKey) }
             return
         }
         if (runId.isBlank()) return
         val key = conversationKey.ifBlank { runId }
-        val card = cards[key] ?: RunCard(runId, conversationKey, title).also { cards[key] = it }
+        val old = cards[key]
+        val card = old?.takeIf { it.runId == runId } ?: RunCard(runId, conversationKey, title, archivedSource, archivedKey).also {
+            if (old != null) withdraw(old)
+            cards[key] = it
+        }
         if (title.isNotBlank()) card.title = title
         card.lastEventAt = System.currentTimeMillis()
-        if (active) postCard(card)
+        // Give a starting FGS the first frame; only fall back to a session ID at flush.
+        if (active && (cards.values.first() !== card || !AgentExecutionService.refreshProgress())) postCard(card)
     }
 
     /** 暂停/恢复后立刻重画：真源在 [RunControl]，这里只负责把新状态画出来。 */
@@ -224,14 +249,11 @@ internal object RunProgressNotifier {
             return
         }
         val card = cards.values.firstOrNull { it.runId == runId } ?: return
+        val primary = cards.values.first() === card
         cards.remove(card.key)
-        dirtyCards.remove(card.key)
-        delegatedRuns.remove(runId)
-        // 先算好要撤的 ID 再释放映射：ID 分配器与通知管理器都按同一张卡走。
-        val cardId = SessionNotificationIds.idFor(card.key)
-        SessionNotificationIds.release(card.key)
+        withdraw(card)
         val app = appContext ?: return
-        cancel(app, cardId)
+        if (primary) AgentExecutionService.refreshProgress()
         if (cards.isNotEmpty()) return
         active = false
         handler.removeCallbacks(tick)
@@ -248,19 +270,16 @@ internal object RunProgressNotifier {
             return
         }
         val app = appContext ?: context.applicationContext
-        val keys = cards.keys.toList()
+        cards.values.forEach(::withdraw)
         cards.clear()
         dirtyCards.clear()
         handler.removeCallbacks(flush)
         flushScheduled = false
-        delegatedRuns.clear()
+        dashboard = null
         active = false
         runningCount = 0
         handler.removeCallbacks(tick)
-        keys.forEach { key ->
-            cancel(app, SessionNotificationIds.idFor(key))
-            SessionNotificationIds.release(key)
-        }
+        AgentExecutionService.refreshProgress()
         if (pinned) publishIdle(app) else {
             idle = false
             cancel(app, SessionNotificationIds.IDLE_NOTIFICATION_ID)
@@ -298,10 +317,10 @@ internal object RunProgressNotifier {
         val app = context.applicationContext
         appContext = app
         if (active && cards.isNotEmpty()) {
-            cards.keys.toList().forEach { key ->
-                cancel(app, SessionNotificationIds.idFor(key))
+            cards.values.forEach { card ->
+                card.secondaryId?.let { cancel(app, it) }
+                publishCard(card)
             }
-            post()
             return
         }
         refreshIdle(app, pinned)
@@ -316,7 +335,7 @@ internal object RunProgressNotifier {
         val app = appContext ?: return
         val visible = runCatching { manager(app).activeNotifications.filter { it.tag == null }.map { it.id }.toSet() }
             .getOrDefault(emptySet())
-        if (active) cards.values.toList().filter { SessionNotificationIds.idFor(it.key) in visible }.forEach(::postCard)
+        if (active) cards.values.toList().filter { it.secondaryId?.let(visible::contains) == true }.forEach(::postCard)
         else if (idle && cards.isEmpty() && SessionNotificationIds.IDLE_NOTIFICATION_ID in visible) publishIdle(app)
     }
 
@@ -330,7 +349,7 @@ internal object RunProgressNotifier {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(launchIntent(app, "", SessionNotificationIds.IDLE_NOTIFICATION_ID))
+                .setContentIntent(launchIntent(app, null, SessionNotificationIds.IDLE_NOTIFICATION_ID))
             // 降级开关打开时不再申请提升：这张卡就只当普通常驻通知留着。
             if (Build.VERSION.SDK_INT >= LIVE_UPDATE_SDK && FluidNotificationPolicy.allowsFluid()) {
                 LiveUpdateContract.request(builder, "空闲", true)
@@ -354,7 +373,7 @@ internal object RunProgressNotifier {
     }
 
     private fun postCard(card: RunCard) {
-        if (appContext == null || !active || card.runId in delegatedRuns) return
+        if (appContext == null || !active) return
         dirtyCards.add(card.key)
         if (!flushScheduled) {
             flushScheduled = true
@@ -369,13 +388,42 @@ internal object RunProgressNotifier {
         flushScheduled = false
         val keys = dirtyCards.toList()
         dirtyCards.clear()
-        val app = appContext
-        if (app != null && active) keys.forEach { key ->
-            val card = cards[key]
-            if (card != null && card.runId !in delegatedRuns) runCatching {
-                val id = SessionNotificationIds.idFor(key)
-                val notification = build(app, card)
-                NotificationWork.publish(id) { manager(app).notify(id, notification) }
+        if (active) keys.forEach { key -> cards[key]?.let(::publishCard) }
+    }
+
+    private fun withdraw(card: RunCard) {
+        dirtyCards.remove(card.key)
+        if (dashboard?.runId == card.runId) dashboard = null
+        withdrawSecondary(card)
+    }
+
+    private fun withdrawSecondary(card: RunCard) {
+        val id = card.secondaryId ?: return
+        card.revision++
+        card.secondaryId = null
+        appContext?.let { cancel(it, id) }
+        SessionNotificationIds.release(card.key)
+    }
+
+    // Stable insertion order: promote the next surviving session, not the latest event sender.
+    fun foregroundNotification(id: Int, channel: String, suppressLive: Boolean): Notification? {
+        val app = appContext ?: return null
+        val card = cards.values.firstOrNull() ?: return null
+        withdrawSecondary(card)
+        return runCatching { build(app, card, id, channel, suppressLive) }.getOrNull()
+    }
+
+    private fun publishCard(card: RunCard) {
+        val app = appContext ?: return
+        if (!active) return
+        if (cards.values.firstOrNull() === card && AgentExecutionService.refreshProgress()) return
+        runCatching {
+            val id = card.secondaryId ?: SessionNotificationIds.idFor(card.key).also { card.secondaryId = it }
+            val notification = build(app, card, id, CHANNEL, false)
+            val revision = ++card.revision
+            NotificationWork.publish(id) {
+                val manager = manager(app)
+                if (revision == card.revision) manager.notify(id, notification)
             }
         }
     }
@@ -384,13 +432,15 @@ internal object RunProgressNotifier {
         NotificationWork.cancel(id) { app.getSystemService(NotificationManager::class.java).cancel(id) }
     }
 
-    private fun build(app: Context, card: RunCard): Notification {
-        val cardId = SessionNotificationIds.idFor(card.key)
+    private fun build(app: Context, card: RunCard, cardId: Int, channel: String, suppressLive: Boolean): Notification {
+        dashboard?.takeIf { it.runId == card.runId }?.let {
+            return AgentLiveActivityBridge.build(app, it, channel)
+        }
         val paused = RunControl.state.value.isPaused(card.runId)
         val minutes = ((System.currentTimeMillis() - card.startedAt) / 60_000L).coerceAtLeast(0L)
         val elapsed = if (minutes <= 0L) "刚跑起来" else "已跑 $minutes 分钟"
-        val open = launchIntent(app, card.conversationKey, cardId)
-        val builder = Notification.Builder(app, CHANNEL)
+        val open = launchIntent(app, card, cardId)
+        val builder = Notification.Builder(app, channel)
                 .etaBrand(app)
             .setContentTitle(card.title.ifBlank { app.getString(R.string.execution_title) })
             .setContentText(if (paused) "已暂停 · 点继续恢复" else "$elapsed · ${card.step}")
@@ -422,7 +472,7 @@ internal object RunProgressNotifier {
             .addAction(insertAction(app, card, cardId))
         // 会话进度卡才是真正会进流体云的那条，开关开着就必须跳过提升——
         // 之前只给空闲卡加了判断，这里漏了，导致「通知不进流体云」看着没生效。
-        if (Build.VERSION.SDK_INT >= LIVE_UPDATE_SDK && FluidNotificationPolicy.allowsFluid()) {
+        if (!suppressLive && Build.VERSION.SDK_INT >= LIVE_UPDATE_SDK && FluidNotificationPolicy.allowsFluid()) {
             LiveUpdateContract.request(builder, if (paused) "已暂停" else card.actionShort, true)
         }
         return builder.build()
@@ -439,6 +489,7 @@ internal object RunProgressNotifier {
     ): Notification.Action {
         val intent = Intent(app, AgentRuntimeService::class.java)
             .setAction(serviceAction)
+            .setIdentifier(runId)
             .putExtra(AgentRuntimeService.EXTRA_RUN_ID, runId)
         val pending = PendingIntent.getService(
             app,
@@ -452,6 +503,8 @@ internal object RunProgressNotifier {
     /** 「插入」：拉起轻量输入弹层，提交后走 supplement 通道。 */
     private fun insertAction(app: Context, card: RunCard, cardId: Int): Notification.Action {
         val intent = Intent(app, SupplementActivity::class.java)
+            .setIdentifier(card.runId)
+            .putExtra(AgentRuntimeService.EXTRA_RUN_ID, card.runId)
             .putExtra(AgentRuntimeService.EXTRA_SUPPLEMENT_CONVERSATION_ID, card.conversationKey)
             .putExtra(SupplementActivity.EXTRA_TITLE, card.title)
             // 独立任务：否则会把 Eta 主界面一起带到前台，看起来像「点插入回到对话页」。
@@ -518,14 +571,22 @@ internal object RunProgressNotifier {
         return manager
     }
 
-    private fun launchIntent(app: Context, conversationKey: String, cardId: Int): PendingIntent? {
+    private fun launchIntent(app: Context, card: RunCard?, cardId: Int): PendingIntent? {
+        val runId = card?.runId.orEmpty()
+        val conversationKey = card?.conversationKey.orEmpty()
         val intent = Intent(app, MainActivity::class.java)
             .setAction(MainActivity.ACTION_VIEW_EXECUTION)
+            .setIdentifier(runId)
+            .putExtra(AgentRuntimeService.EXTRA_RUN_ID, runId)
             .setData(Uri.Builder().scheme("eta-run-progress").authority("view").appendPath(cardId.toString()).build())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (conversationKey.isNotBlank()) {
             intent.putExtra(MainActivity.EXTRA_EXECUTION_SOURCE, AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE)
             intent.putExtra(EtaAssistantOverlayService.EXTRA_CONVERSATION_KEY, conversationKey)
+        } else if (card != null && card.archivedSource.isNotBlank() && card.archivedKey.isNotBlank()) {
+            intent.setAction(MainActivity.ACTION_OPEN_ARCHIVED_CONVERSATION)
+                .putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, card.archivedSource)
+                .putExtra(MainActivity.EXTRA_CONVERSATION_KEY, card.archivedKey)
         }
         return PendingIntent.getActivity(
             app,

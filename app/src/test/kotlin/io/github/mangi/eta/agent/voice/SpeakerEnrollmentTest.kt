@@ -21,6 +21,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class SpeakerEnrollmentTest {
+    @Test fun deskUsesLockedCaptureAndOtherSlotsKeepRawWakeCapture() {
+        val scenes = EnrollmentScene.entries
+        assertEquals(SPEAKER_SEGMENT_COUNT, scenes.size)
+        assertEquals(listOf(EnrollmentScene.CLOSE, EnrollmentScene.DESK, EnrollmentScene.OFF_AXIS), scenes)
+        assertEquals(listOf(false, true, false), scenes.map { it.nearSpeech })
+    }
+
     @get:Rule val files = TemporaryFolder()
     @Test fun onlyExplicitStopSubmitsEvenAfterTenSeconds() = runBlocking {
         val frames = Channel<ByteArray>(12)

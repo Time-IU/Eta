@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="locked_alarm_summary">可說「新增一個三分鐘後的鬧鐘」。鬧鐘向上取整到分鐘，按秒計時請用倒數。</string>
+    <string name="locked_timer_summary">優先使用系統時鐘。無可用時鐘時由 Eta 顯示倒數通知並在結束時提醒。</string>
+    <string name="locked_clock_countdown">%1$d 秒後執行</string>
+    <string name="locked_clock_preview_heading">辨識出的參數</string>
+    <string name="locked_clock_not_run">未執行。請只說一條明確指令，並確認已啟用該技能及聲紋驗證。</string>
+    <string name="locked_alarm_phrase_unsupported">不支援這句鬧鐘指令。可試說「定個早上七點三十分的鬧鐘」。</string>
+    <string name="locked_alarm_time_required">沒有聽到鬧鐘時間。請重說完整指令，例如「定個鬧鐘，早上七點半」。</string>
+    <string name="locked_alarm_day_part_required">請說清楚是上午還是下午，再重說完整指令，例如「定個早上七點半的鬧鐘」。</string>
+    <string name="locked_alarm_skill_disabled">鎖定畫面的鬧鐘技能未開啟，沒有建立鬧鐘。</string>
+    <string name="locked_alarm_voiceprint_required">本次語音授權無效，未建立鬧鐘。</string>
+    <string name="locked_alarm_preview">一次性鬧鐘：%1$s %2$s</string>
+    <string name="locked_alarm_date_unsupported">指定日期與下次響鈴不符或時間不明確，未建立鬧鐘。</string>
+    <string name="locked_alarm_time_changed">下一次響鈴時間已變更或無法安全確定，未建立鬧鐘。</string>
+    <string name="locked_alarm_created">已建立並核實一次性鬧鐘。</string>
+    <string name="locked_alarm_permission">Eta 沒有使用系統時鐘介面的權限，未建立鬧鐘。</string>
+    <string name="locked_alarm_unsupported">未找到相容的系統時鐘介面，未建立鬧鐘。</string>
+    <string name="locked_alarm_manual_only">Android 未將此時鐘標記為系統應用程式，Eta 未建立鬧鐘。可開啟時鐘手動設定。</string>
+    <string name="locked_alarm_open_after_unlock">解鎖後開啟時鐘</string>
+    <string name="locked_alarm_open_unavailable">無法開啟系統時鐘的鬧鐘列表。Eta 未建立鬧鐘。</string>
+    <string name="locked_alarm_unknown">鬧鐘可能已建立。請解鎖後開啟時鐘核對，不要重複下指令。</string>
+    <string name="locked_timer_preview">倒數：%1$s（時:分:秒）</string>
+    <string name="locked_timer_started">已啟動 Eta 計時器。</string>
+    <string name="locked_timer_exact_permission">計時器需要「鬧鐘和提醒」權限</string>
+    <string name="locked_timer_notification_permission">計時器需要開啟通知</string>
+    <string name="locked_timer_unavailable">此裝置無法使用 Eta 計時器。</string>
+    <string name="locked_timer_unknown">計時器可能已啟動，請勿重複下指令。</string>
+    <string name="locked_timer_settings_unavailable">無法開啟此系統設定頁面。</string>
+    <string name="locked_timer_channel">Eta 計時提醒</string>
+    <string name="locked_timer_finished">計時結束。</string>
+    <string name="locked_alarm_duplicate">已有相同時間的已啟用鬧鐘，未重複建立。</string>
+</resources>

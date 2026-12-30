@@ -30,11 +30,24 @@ internal fun SafeSvg.rasterize(hd: Boolean): Bitmap {
         canvas.scale(width / viewBox[2], height / viewBox[3])
         canvas.translate(-viewBox[0], -viewBox[1])
         SvgPainter(this, canvas).draw(root)
+        requireVisibleSvgPixels(width, height) { y, row ->
+            bitmap.getPixels(row, 0, width, 0, y, width, 1)
+        }
         return bitmap
     } catch (failure: Throwable) {
         bitmap.recycle()
         throw failure
     }
+}
+
+/** Scan the bounded raster on the worker with one row of scratch space. */
+internal fun requireVisibleSvgPixels(width: Int, height: Int, readRow: (Int, IntArray) -> Unit) {
+    val row = IntArray(width)
+    for (y in 0 until height) {
+        readRow(y, row)
+        if (row.any { it ushr 24 != 0 }) return
+    }
+    error("Native SVG raster contains no visible pixels")
 }
 
 private class SvgPainter(private val svg: SafeSvg, private val canvas: Canvas) {
@@ -43,8 +56,8 @@ private class SvgPainter(private val svg: SafeSvg, private val canvas: Canvas) {
     private val started = System.nanoTime()
 
     fun draw(node: SvgNode, inherited: Map<String, String> = emptyMap(), parentAlpha: Float = 1f) {
-        require(System.nanoTime() - started < 4_000_000_000L)
-        if (node.tag in setOf("defs", "title", "desc", "linearGradient", "radialGradient")) return
+        checkDeadline()
+        if (node.tag in setOf("defs", "clipPath", "title", "desc", "linearGradient", "radialGradient")) return
         canvas.save()
         for ((kind, v) in node["transform"]?.let(::svgTransforms).orEmpty()) {
             when (kind) {
@@ -56,9 +69,14 @@ private class SvgPainter(private val svg: SafeSvg, private val canvas: Canvas) {
                 })
             }
         }
+        val clipId = node.clipPathId
+        if (clipId != null && !applyClip(clipId)) {
+            canvas.restore()
+            return
+        }
         // Multiply opacity rather than allocating a full-size offscreen layer per nested group.
         val alpha = parentAlpha * svgFraction(node["opacity"] ?: "1")
-        val style = inherited + node.attrs
+        val style = inherited + (if (clipId == null) node.attrs else node.attrs - "clip-path")
         when (node.tag) {
             "svg", "g" -> node.children.forEach { draw(it, style, alpha) }
             "use" -> {
@@ -71,15 +89,42 @@ private class SvgPainter(private val svg: SafeSvg, private val canvas: Canvas) {
     }
 
     @Suppress("DEPRECATION") // Matrix is available on this private software bitmap canvas.
+    private fun applyClip(id: String): Boolean {
+        checkDeadline()
+        val use = svg.ids.getValue(id).children.single()
+        val path = svg.ids.getValue(use["href"]!!.drop(1)).toPath(emptyMap())
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        chargePixels(deviceBounds(bounds, canvas.matrix))
+        // The deadline is cooperative; bound the native call's inputs before entering it.
+        checkDeadline()
+        val notEmpty = canvas.clipPath(path)
+        checkDeadline()
+        return notEmpty
+    }
+
+    private fun checkDeadline() {
+        require(System.nanoTime() - started < 4_000_000_000L)
+    }
+
+    private fun deviceBounds(bounds: RectF, matrix: Matrix): RectF = RectF(bounds).apply {
+        matrix.mapRect(this)
+        require(listOf(left, right, top, bottom).all { abs(it) <= 131072 })
+    }
+
+    private fun chargePixels(device: RectF) {
+        pixelBudget -= minOf(device.width(), canvas.width.toFloat()).toDouble() * minOf(device.height(), canvas.height.toFloat())
+        require(pixelBudget >= 0)
+    }
+
+    @Suppress("DEPRECATION") // Matrix is available on this private software bitmap canvas.
     private fun shape(node: SvgNode, style: Map<String, String>, alpha: Float) {
         val path = node.toPath(style)
         val bounds = RectF()
         path.computeBounds(bounds, true)
         if (style["fill-rule"] == "evenodd") path.fillType = Path.FillType.EVEN_ODD
         val matrix = canvas.matrix
-        val device = RectF(bounds)
-        matrix.mapRect(device)
-        require(listOf(device.left, device.right, device.top, device.bottom).all { abs(it) <= 131072 })
+        val device = deviceBounds(bounds, matrix)
         for (stroke in listOf(false, true)) {
             val attr = if (stroke) "stroke" else "fill"
             val value = style[attr] ?: if (stroke) "none" else "black"
@@ -114,8 +159,7 @@ private class SvgPainter(private val svg: SafeSvg, private val canvas: Canvas) {
                     paint.pathEffect = DashPathEffect(intervals.toFloatArray(), phase)
                 }
             }
-            pixelBudget -= minOf(device.width(), canvas.width.toFloat()).toDouble() * minOf(device.height(), canvas.height.toFloat())
-            require(pixelBudget >= 0)
+            chargePixels(device)
             if (value.startsWith("url(")) {
                 paint.shader = svg.ids.getValue(value.drop(5).dropLast(1)).gradient(bounds)
             } else paint.color = svgColor(if (value == "currentColor") style["color"] ?: "black" else value)

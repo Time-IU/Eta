@@ -128,11 +128,17 @@ internal fun MarkdownSvgPreview(
         }
     }
     val ready = preview
+    val canUseCompatibility = ready?.compatibilityDocument != null
+    val nativeFailed = ready != null && ready.bitmap == null
     Column(Modifier.fillMaxWidth()) {
-        codeBlock(!expanded || ready == null) {
+        codeBlock(!expanded || ready?.bitmap == null) {
             MarkdownHeaderAction(
                 glyph = if (expanded) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                label = stringResource(if (expanded) R.string.markdown_svg_source else R.string.markdown_svg_preview),
+                label = stringResource(when {
+                    !expanded -> R.string.markdown_svg_preview
+                    nativeFailed -> R.string.markdown_mermaid_close
+                    else -> R.string.markdown_svg_source
+                }),
                 tint = tint,
             ) {
                 failure = null
@@ -155,21 +161,29 @@ internal fun MarkdownSvgPreview(
         }
         if (ready != null) {
             if (ready.bitmap == null) {
-                Text(stringResource(R.string.markdown_svg_native_error), modifier = Modifier.padding(12.dp))
+                val message = if (canUseCompatibility) R.string.markdown_svg_native_error else R.string.markdown_svg_clip_native_error
+                Text(stringResource(message), modifier = Modifier.padding(12.dp))
                 Row(Modifier.fillMaxWidth().chatHorizontalScroll(rememberScrollState())) {
                     // A failed native draw must never implicitly instantiate a WebView.
-                    if (canShowDialog) {
+                    if (canShowDialog && canUseCompatibility) {
                         UiCoreTextButton(stringResource(R.string.markdown_svg_compat), { viewer = SvgViewer.Compatibility })
                     }
                     UiCoreTextButton(stringResource(R.string.markdown_svg_save_svg), { save(false) }, enabled = !saving)
                 }
             } else {
                 SvgViewport(ready, background, false, false, Modifier.fillMaxWidth().height(256.dp)) {}
+                if (!canUseCompatibility) {
+                    Text(
+                        stringResource(R.string.markdown_svg_clip_native_only),
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        style = MiuixTheme.textStyles.footnote2,
+                    )
+                }
                 SvgActions(background, { background = it }, saving, save, canSavePng = true)
             }
         }
     }
-    val activeViewer = viewer
+    val activeViewer = viewer?.takeUnless { it == SvgViewer.Compatibility && !canUseCompatibility }
     if (canShowDialog && activeViewer != null && ready != null) {
         Dialog(
             onDismissRequest = { viewer = null },
@@ -192,7 +206,7 @@ internal fun MarkdownSvgPreview(
                 SvgActions(
                     background, { background = it }, saving, save, canSavePng = nativeAvailable,
                     compatibility = compatibility,
-                    toggle = if (!nativeAvailable) null else ({
+                    toggle = if (!nativeAvailable || !canUseCompatibility) null else ({
                         viewer = if (compatibility) SvgViewer.Native else SvgViewer.Compatibility
                     }),
                 )
@@ -260,7 +274,7 @@ private fun SvgViewport(
             translationY = translation.y
         }
         if (compatibility) {
-            SvgCompatibilityView(preview.document, layer, onFailure)
+            SvgCompatibilityView(preview, layer, onFailure)
         } else {
             Image(checkNotNull(preview.bitmap).asImageBitmap(), stringResource(R.string.markdown_svg_preview), layer)
         }

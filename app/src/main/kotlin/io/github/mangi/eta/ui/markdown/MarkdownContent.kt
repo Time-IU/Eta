@@ -374,7 +374,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     } else {
         // The completed-answer host covers both history and the final stream snapshot. Do not
         // attach UI to the reusable AST: a real closer may arrive before the stream finishes.
-        if (block.canPreviewSvg(LocalCompletedChatRichReply.current) && scope.searchHit == null && scope.highlight == null) {
+        if (block.canPreviewSvg(LocalCompletedChatRichReply.current, scope.searchHit?.sourceRange, scope.highlight)) {
             MarkdownSvgPreview(block.text.text, scope.style.secondaryColor) { showSource, actions ->
                 MarkdownPlainCodeBlock(block, scope, headerActions = actions, showSource = showSource)
             }

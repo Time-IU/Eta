@@ -3,11 +3,11 @@
     <string name="wake_off">Off</string>
     <string name="wake_screen_on">Screen on and unlocked</string>
     <string name="wake_always">Also on lock screen / screen off</string>
-    <string name="wake_note">Say the selected phrase. Detection stays on this device. Stop it from the notification. Screen-off listening uses more battery and requires Eta as your default assistant; the phone may ask you to unlock. Listening does not restart after a reboot.</string>
+    <string name="wake_note">Say the selected phrase. Detection stays on this device. If you choose a listening mode when notifications are off, Eta can still listen without a notification in the notification drawer. To stop, choose Off under Voice settings → Voice wake-up. Screen-off listening uses more battery and requires Eta as your default assistant; the phone may ask you to unlock. Listening does not restart after a reboot. If Android stops listening after a permission change, choose a listening mode again.</string>
     <string name="wake_idle">Not listening right now</string>
     <string name="wake_listening">Eta is listening for the wake word</string>
-    <string name="wake_failed">Could not start or continue voice wake-up. Check the microphone and notifications.</string>
-    <string name="wake_permission">Allow microphone and notifications to use voice wake-up.</string>
+    <string name="wake_failed">Voice wake-up could not start or continue. Check microphone access and try again.</string>
+    <string name="wake_permission">Allow microphone access to use voice wake-up.</string>
     <string name="wake_enable_recognition">Enable speech recognition first.</string>
     <string name="wake_unlock_hint">Wake word detected. Unlock to continue.</string>
     <string name="wake_setup">Allow display over other apps. For lock-screen wake-up, also set Eta as your default digital assistant.</string>

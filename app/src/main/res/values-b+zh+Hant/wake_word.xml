@@ -3,11 +3,11 @@
     <string name="wake_off">關閉</string>
     <string name="wake_screen_on">亮屏且已解鎖</string>
     <string name="wake_always">鎖屏或熄屏也監聽</string>
-    <string name="wake_note">請說出選取的喚醒詞。喚醒詞在裝置上辨識，可在通知欄停止。螢幕關閉時監聽較耗電，需將 Eta 設為預設數位助理，系統可能要求解鎖。重新啟動後不會自動監聽。</string>
+    <string name="wake_note">請說出選取的喚醒詞。喚醒詞在裝置上辨識。通知關閉時，選擇監聽模式後仍可監聽，但通知欄不會顯示提醒。若要停止，請在「語音設定 → 語音喚醒」中選擇「關閉」。螢幕關閉時監聽較耗電，需將 Eta 設為預設數位助理，系統可能要求解鎖。重新啟動後不會自動監聽。如果系統因權限變更停止監聽，請重新選擇監聽模式。</string>
     <string name="wake_idle">目前未監聽</string>
     <string name="wake_listening">Eta 正在監聽喚醒詞</string>
-    <string name="wake_failed">無法啟動或繼續語音喚醒，請檢查麥克風和通知權限。</string>
-    <string name="wake_permission">請允許麥克風和通知權限後再開啟語音喚醒。</string>
+    <string name="wake_failed">無法啟動或繼續語音喚醒，請檢查麥克風權限後再試一次。</string>
+    <string name="wake_permission">請允許使用麥克風後再開啟語音喚醒。</string>
     <string name="wake_enable_recognition">請先開啟語音辨識。</string>
     <string name="wake_unlock_hint">已辨識喚醒詞，解鎖後繼續。</string>
     <string name="wake_setup">請允許顯示浮動視窗；使用鎖屏喚醒還需將 Eta 設為預設數位助理。</string>

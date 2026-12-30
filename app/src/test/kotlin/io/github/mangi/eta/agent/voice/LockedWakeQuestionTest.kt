@@ -50,7 +50,7 @@ class LockedWakeQuestionTest {
     }
 
     @Test fun onlyCurrentUtteranceAndFixedInstruction() = runBlocking {
-        for (text in listOf("first", "second")) {
+        for (text in listOf("为什么天空是蓝色的？", "What is photosynthesis?")) {
             assertEquals("answer", LockedWakeQuestion.request(text, { true }, { config }, { provider }))
             val request = requests.last()
             assertEquals(ProviderRequestPurpose.LOCKED_WAKE_QUESTION, request.purpose)
@@ -72,14 +72,21 @@ class LockedWakeQuestionTest {
 
     @Test fun refusesBorrowedAssistantAndRevokedPermission() = runBlocking {
         val borrowed = config.copy(authMode = ProviderAuthModes.BREENO_TAP)
-        assertNull(LockedWakeQuestion.request("q", { true }, { borrowed }, { throw AssertionError() }))
+        assertNull(LockedWakeQuestion.request("什么是光合作用？", { true }, { borrowed }, { throw AssertionError() }))
         var allowed = true
-        assertNull(LockedWakeQuestion.request("q", { allowed }, { allowed = false; config }, { provider }))
+        assertNull(LockedWakeQuestion.request("什么是光合作用？", { allowed }, { allowed = false; config }, { provider }))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun unapprovedUtteranceNeverLoadsProviderConfig() = runBlocking {
+        for (text in listOf("李小明住哪儿？", "能不能把空调调到二十六度？", "明天是星期几？")) {
+            assertNull(LockedWakeQuestion.request(text, { true }, { throw AssertionError("must not load configuration") }, { provider }))
+        }
         assertTrue(requests.isEmpty())
     }
 
     @Test fun rejectsToolsEvenAlongsideText() = runBlocking {
-        suspend fun ask() = LockedWakeQuestion.request("q", { true }, { config }, { provider })
+        suspend fun ask() = LockedWakeQuestion.request("什么是光合作用？", { true }, { config }, { provider })
         event = ProviderEvent.HostedToolStarted("1", "search")
         assertNull(ask())
         event = ProviderEvent.BlockStart(AssistantBlockKind.TOOL_CALL, 0)
@@ -97,7 +104,7 @@ class LockedWakeQuestionTest {
             controller.register { cancelled.countDown() }
             assertTrue(cancelled.await(3, TimeUnit.SECONDS))
         }
-        assertNull(LockedWakeQuestion.request("q", { true }, { config }, { provider }, timeoutMs = 500))
+        assertNull(LockedWakeQuestion.request("什么是光合作用？", { true }, { config }, { provider }, timeoutMs = 500))
         assertEquals(0L, cancelled.count)
     }
 }

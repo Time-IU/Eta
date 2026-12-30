@@ -31,7 +31,11 @@
     <string name="subagent_team_apply">应用到草稿</string>
     <string name="subagent_team_save_failed">无法保存指挥官设置</string>
     <string name="subagent_team_not_granted">模型未授权，请先授权或更换模型</string>
-    <string name="subagent_team_commander_not_granted">指挥官实际模型未授权给成员，请先授权或更换模型</string>
+    <string name="subagent_team_commander_not_granted">当前会话模型未授权给成员。可授权此模型，或为成员选择已授权的模型。</string>
+    <string name="subagent_team_grant_current">授权当前模型</string>
+    <string name="subagent_team_grant_detail">%1$s\n%2$s\n\n确认后，立即将此模型加入子智能体授权列表，其他授权不变。成员调用可能产生费用。</string>
+    <string name="subagent_team_grant_confirm">确认授权</string>
+    <string name="subagent_team_grant_changed">授权设置已变化，请核对后重试。</string>
     <string name="subagent_team_unsupported">模型不支持所选推理等级，请重新选择</string>
     <string name="subagent_team_effort_not_granted">推理等级未授权，请选择已授权的档位</string>
     <string name="subagent_team_no_effort">授权范围内没有可用的推理等级，请检查模型授权</string>

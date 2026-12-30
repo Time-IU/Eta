@@ -26,6 +26,73 @@ class SafeSvgTest {
     }
 
     @Test
+    fun acceptsLocalGroupClipAndRebuildsValidatedXml() {
+        val defs = "<defs><path id='edge' d='M0 0H40V60H0Z'/><clipPath id='cut'><use href='#edge'/></clipPath></defs>"
+        val source = wrap("$defs<g clip-path='url(#cut)'>$circle</g>")
+        var rejection: SvgRejection? = null
+        val doc = checkNotNull(SafeSvg.parse(source) { rejection = it }) { "Local clip rejected: $rejection" }
+        val canonical = doc.xml()
+        check("<clipPath id=\"cut\"><use xlink:href=\"#edge\">" in canonical)
+        check("<g clip-path=\"url(#cut)\">" in canonical)
+        check(SafeSvg.parse(canonical)?.xml() == canonical)
+    }
+
+    @Test
+    fun rejectsClipsOutsideTheStrictLocalGeometrySubset() {
+        val path = "<path id='edge' d='M0 0H40V60H0Z'/>"
+        val use = "<use href='#edge'/>"
+        val clip = "<clipPath id='cut'>$use</clipPath>"
+        val defs = "<defs>$path$clip</defs>"
+        fun clipped(content: String = circle, ref: String = "url(#cut)") = "<g clip-path='$ref'>$content</g>"
+        listOf(
+            "$clip<defs>$path</defs>" + clipped(),
+            "<defs><g>$path$clip</g></defs>" + clipped(),
+            "$path<defs>$clip</defs>" + clipped(),
+            defs.replace(use, "") + clipped(),
+            defs.replace(use, use + use) + clipped(),
+            defs.replace(use, "<path d='M0 0H40V60H0Z'/>") + clipped(),
+            defs.replace("id='cut'", "id='cut' clipPathUnits='objectBoundingBox'") + clipped(),
+            defs.replace("id='cut'", "id='cut' transform='scale(2)'") + clipped(),
+            defs.replace("href='#edge'", "href='#edge' xlink:href='#edge'") + clipped(),
+            defs.replace("href='#edge'", "href='#edge' x='1'") + clipped(),
+            defs.replace("href='#edge'", "href='https://example.invalid/a#edge'") + clipped(),
+            defs.replace("href='#edge'", "href='#missing'") + clipped(),
+            defs.replace("href='#edge'", "href='#cut'") + clipped(),
+            defs.replace(path, "<g id='edge'>$circle</g>") + clipped(),
+            defs.replace(path, "<use id='edge' href='#other'/>" + path.replace("edge", "other")) + clipped(),
+            defs.replace("id='edge'", "id='edge' transform='scale(2)'") + clipped(),
+            defs.replace("id='edge'", "id='edge' style=' ; '") + clipped(),
+            defs.replace("id='edge'", "id='edge' fill-rule='evenodd'") + clipped(),
+            defs + clipped(ref = "url(#edge)"),
+            defs + clipped(ref = "url(#missing)"),
+            defs + clipped(ref = "url(https://example.invalid/a#cut)"),
+            defs + "<circle r='4' clip-path='url(#cut)'/>",
+            defs + "<g style='clip-path:url(#cut)'>$circle</g>",
+            defs + "<use href='#cut'/>",
+            defs + "<g fill='url(#cut)'>$circle</g>",
+            defs + clipped(clipped()),
+            defs + clipped("<use href='#inner'/>") + "<defs>" +
+                clipped().replace("<g ", "<g id='inner' ") + "</defs>",
+        ).forEach { check(SafeSvg.parse(wrap(circle + it)) == null) { it } }
+    }
+
+    @Test
+    fun countsClipGeometryAsExpandedWorkButNotAsVisibleShapes() {
+        val defs = "<defs><path id='edge' d='M0 0H40V60H0Z'/><clipPath id='cut'><use href='#edge'/></clipPath></defs>"
+        check(SafeSvg.parse(wrap("$defs<g clip-path='url(#cut)'/>")) == null)
+        check(SafeSvg.parse(wrap("$defs<g clip-path='url(#cut)'>${circle.repeat(768)}</g>")) != null)
+
+        val longPath = "M0 0${" L79 123".repeat(860)} Z"
+        val replay = "<use href='#group'/>"
+        val expensive = defs.replace("M0 0H40V60H0Z", longPath).replace(
+            "</defs>", "<g id='group' clip-path='url(#cut)'>$circle</g></defs>",
+        )
+        check(SafeSvg.parse(wrap(expensive + replay.repeat(4))) != null)
+        check(SafeSvg.parse(wrap(expensive + replay.repeat(45))) == null)
+        check(SafeSvg.parse(wrap(expensive.replace(" clip-path='url(#cut)'", "") + replay.repeat(45))) != null)
+    }
+
+    @Test
     fun rejectsActiveContentAndResourceAccessEvenInUnusedDefinitions() {
         listOf(
             "<script/>", "<foreignObject/>", "<image href='data:image/png;base64,AA=='/>",

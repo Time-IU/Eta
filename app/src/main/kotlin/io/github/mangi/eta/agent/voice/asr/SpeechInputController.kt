@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
@@ -28,6 +29,7 @@ import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +38,8 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import java.io.ByteArrayOutputStream
 import io.github.mangi.eta.agent.voice.SpeakerDiagnostic
 import io.github.mangi.eta.agent.voice.SpeakerReason
+import io.github.mangi.eta.agent.voice.WakeReferences
+import io.github.mangi.eta.agent.voice.TargetSpeechMask
 import io.github.mangi.eta.agent.voice.SpeakerFilter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.cancel
@@ -55,6 +59,13 @@ import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 import io.github.mangi.eta.agent.voice.audio.collectSpeechAudio
 import io.github.mangi.eta.agent.voice.audio.speechFailure
 import io.github.mangi.eta.agent.voice.audio.validateSpeechSettings
+
+
+
+private enum class LockedCaptureEvent {
+    START, POLICY, FIRST_FRAME, ENDPOINT_RAW, ENDPOINT_PCM, STOP_REQUESTED, STOP_ACCEPTED, STOP_REJECTED,
+    STOP_DRAINED, DRAINED_WITHOUT_STOP, END,
+}
 
 internal data class SpeechInputState(
     val phase: EtaSpeechPhase = EtaSpeechPhase.IDLE,
@@ -80,7 +91,7 @@ internal class SpeechInputController(
     private val afterCapture: () -> Unit = {},
     private val refiner: SpeechTranscriptRefiner = SpeechTranscriptRefiner(),
     private val createRecorder: (() -> SpeechAudioCapture)? = null,
-    private val pcmRecorder: ((() -> Boolean)?, OverlayPause?, () -> Unit) -> SpeechAudioCapture = ::SpeechRecorder,
+    private val pcmRecorder: (((() -> Boolean)?, OverlayPause?, () -> Unit) -> SpeechAudioCapture)? = null,
     private val recognizeStream: suspend (
         SpeechSettings,
         SpeechCredentials,
@@ -116,12 +127,15 @@ internal class SpeechInputController(
     private val overlayInput: Boolean = false,
     private val recognitionTest: Boolean = false,
     private val onHoldResult: ((String) -> Unit)? = null,
+    private val onVerifiedLocalResult: ((String, Long) -> Unit)? = null,
     private val onResult: (String) -> Unit,
 ) {
     private val mutableState = MutableStateFlow(SpeechInputState())
     val state = mutableState.asStateFlow()
     private var generation = 0L
     private var finishRequested = false
+    private var acceptLockedStop: ((SpeechAudioCapture) -> Boolean)? = null
+    private var pendingLockedStop: CompletableDeferred<Unit>? = null
     private var job: Job? = null
     private var recorder: SpeechAudioCapture? = null
     private var lease: SpeechAudioLease? = null
@@ -145,17 +159,33 @@ internal class SpeechInputController(
         holdToTalk: Boolean = false,
         captureAllowed: (() -> Boolean)? = null,
         localOnly: Boolean = false,
+        lockedTimeReply: Boolean = false,
+        wakeReferenceToken: String? = null,
     ) {
         cancel()
         val session = generation
+        // Only the local, auto-endpointing lock-screen route. One line per stage per capture.
+        val lockedCapture = localOnly && automaticEndpoint
+        val lockedEvents = if (lockedCapture) mutableSetOf<LockedCaptureEvent>() else null
+        fun trace(event: LockedCaptureEvent, detail: String = "") {
+            if (lockedEvents?.add(event) == true) Log.i("EtaLockedCapture", event.name + detail)
+        }
+        if (lockedCapture) acceptLockedStop = { audio ->
+            trace(LockedCaptureEvent.STOP_REQUESTED)
+            val accepted = captureAllowed?.invoke() != false && audio.finishIfRecording()
+            trace(if (accepted) LockedCaptureEvent.STOP_ACCEPTED else LockedCaptureEvent.STOP_REJECTED)
+            accepted
+        }
+        trace(LockedCaptureEvent.START)
         var diagnostic: SpeakerDiagnostic? = null
         var rejection: SpeakerReason? = null
+        var verifiedSpeaker = false
         mutableState.value = SpeechInputState(
             phase = EtaSpeechPhase.STARTING,
             progress = AppStrings.get(R.string.voice_i18n_progress_connecting, "正在连接"),
             holdToTalk = holdToTalk,
         )
-        job = scope.launch(Dispatchers.Main.immediate) {
+        job = scope.launch(Dispatchers.Main.immediate, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val speakerRevision = SpeakerFilter.revision.value
             val speakerChanges = launch {
                 SpeakerFilter.revision.first { it != speakerRevision }
@@ -167,6 +197,8 @@ internal class SpeechInputController(
                     if (generation == session) this@SpeechInputController.cancel()
                 }
             }
+            val reference = if (!holdToTalk && !lockedTimeReply && wakeReferenceToken != null)
+                WakeReferences.take(wakeReferenceToken, speakerRevision) else null
             try {
                 val rawConfig = (settings ?: loadSettings()).canonicalized()
                 if (!rawConfig.recognitionEnabled || captureAllowed?.invoke() == false) return@launch
@@ -175,9 +207,10 @@ internal class SpeechInputController(
                 if (checkSpeaker && !rawConfig.asr.isLocal) {
                     throw SpeechFailure(SpeechErrorCode.CONFIGURATION, context.getString(R.string.speaker_local_only))
                 }
-                lease = SpeechAudioLease(context) {
+                val audioLease = SpeechAudioLease(context) {
                     if (generation == session) this@SpeechInputController.cancel()
                 }.also { it.acquire(playback = false) }
+                lease = audioLease
                 systemRecognition = rawConfig.asr == AsrProvider.SYSTEM
                 val offline = rawConfig.asr.isLocal || systemRecognition
                 // Strict local recognition never opens either speech or provider credentials.
@@ -189,12 +222,13 @@ internal class SpeechInputController(
                 }
                 if (offline) mutableState.value = mutableState.value.copy(progress = "正在加载本机语音引擎")
                 val endpointSilenceMs = if (automaticEndpoint && !holdToTalk) config.autoSendSilenceMs else 0
-                // Both native/server and capture endpoints share the generation/finish gate.
+                trace(LockedCaptureEvent.POLICY, " silenceMs=$endpointSilenceMs lowContrast=${endpointSilenceMs > 0}")
+                // Locked local ASR does not authorize stops; capture or the user must do so.
                 val endpoint: () -> Unit = {
                     scope.launch(Dispatchers.Main.immediate) {
-                        if (endpointSilenceMs > 0 && generation == session && !finishRequested) {
+                        if (!lockedCapture && endpointSilenceMs > 0 && generation == session && !finishRequested) {
                             AndroidAgentLogger.info("Eta speech endpoint code=pause silenceMs=$endpointSilenceMs")
-                            finish()
+                            finishCapture(pcmEndpoint = false)
                         }
                     }
                 }
@@ -207,10 +241,11 @@ internal class SpeechInputController(
                 }
                 // Locked wake uses local-only ASR without setting overlayInput.
                 val pause = OverlayPause.create(
-                    overlayInput || (localOnly && automaticEndpoint), holdToTalk, endpointSilenceMs,
+                    overlayInput || lockedCapture, holdToTalk, endpointSilenceMs,
                 )
-                val source = createRecorder?.invoke() ?: pcmRecorder(captureAllowed, pause) {
+                val onRawPause: () -> Unit = {
                     scope.launch(Dispatchers.Main.immediate) {
+                        if (generation == session) trace(LockedCaptureEvent.ENDPOINT_RAW)
                         if (generation == session && job?.isActive == true && capturing &&
                             !finishRequested && captureAllowed?.invoke() != false) {
                             AndroidAgentLogger.info("Eta overlay speech stage=raw_pause silenceMs=$endpointSilenceMs")
@@ -218,19 +253,40 @@ internal class SpeechInputController(
                         }
                     }
                 }
+                val pcmSource = createRecorder?.invoke() ?: pcmRecorder?.invoke(captureAllowed, pause, onRawPause)
+                    ?: SpeechRecorder(captureAllowed, pause, onRawPause, nearSpeech = lockedCapture)
+                val source = if (lockedCapture && checkSpeaker) {
+                    // Release when the microphone stops, not after queued PCM drains or ASR finishes.
+                    object : SpeechAudioCapture by pcmSource {
+                        override suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit) {
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            if (generation != session || captureAllowed?.invoke() == false) throw CancellationException()
+                            audioLease.withLockedCommandFocus { pcmSource.record(onReady, onLevel) }
+                        }
+                    }
+                } else pcmSource
                 val audio = if (endpointSilenceMs > 0) {
-                    EndpointSpeechAudioCapture(source, endpointSilenceMs, diagnostic = {
+                    EndpointSpeechAudioCapture(source, endpointSilenceMs, lockedCapture = lockedCapture, wakeRms = if (checkSpeaker) reference?.rms else null, diagnostic = {
                         AndroidAgentLogger.info("Eta speech endpoint $it")
-                    }) {
+                    }, onFirstFrame = if (lockedEvents != null) ({
+                        if (generation == session) trace(LockedCaptureEvent.FIRST_FRAME)
+                    }) else null) {
                         // PCM proves capture started, even if Main has not applied onReady yet.
-                        if (generation == session && !finishRequested) finishCapture(pcmEndpoint = true)
+                        if (generation == session) {
+                            trace(LockedCaptureEvent.ENDPOINT_PCM)
+                            if (!finishRequested && (!lockedCapture || captureAllowed?.invoke() != false)) {
+                                finishCapture(pcmEndpoint = true)
+                            }
+                        }
                     }
                 } else source
                 if (automaticEndpoint) AndroidAgentLogger.info(
                     "Eta speech endpoint policy=${if (endpointSilenceMs > 0) "adaptive_pcm" else "manual"} " +
                         "silenceMs=$endpointSilenceMs hold=$holdToTalk",
                 )
-                recorder = audio
+                // Locked stop/cancel acts on the live source. The forwarding job owns
+                // its output and closes it in finally, including on rejected stops.
+                recorder = if (lockedCapture) pcmSource else audio
                 fun update(transform: (SpeechInputState) -> SpeechInputState) {
                     scope.launch(Dispatchers.Main.immediate) {
                         if (generation == session) mutableState.value = transform(mutableState.value)
@@ -238,6 +294,18 @@ internal class SpeechInputController(
                 }
                 val text = coroutineScope {
                     var recording: Job? = null
+                    var drainedAfterStop = false
+                    suspend fun requireLockedStop(drained: Boolean) {
+                        if (!lockedCapture) return
+                        pendingLockedStop?.await()
+                        if (generation != session || captureAllowed?.invoke() == false) throw CancellationException()
+                        if (!finishRequested || (drained && !drainedAfterStop)) {
+                            throw SpeechFailure(
+                                SpeechErrorCode.NO_SPEECH,
+                                AppStrings.get(R.string.voice_i18n_no_speech_recognized, "没有识别到语音，请重试"),
+                            )
+                        }
+                    }
                     val begin = begin@{
                         if (generation == session && !finishRequested && recording == null) {
                             if (captureAllowed?.invoke() == false) {
@@ -280,6 +348,18 @@ internal class SpeechInputController(
                                             if (it.phase == EtaSpeechPhase.LISTENING) it.copy(level = level) else it
                                         } },
                                     )
+                                    if (lockedCapture) {
+                                        pendingLockedStop?.await()
+                                        if (generation == session) recorder = null // record returned; no live source to abort
+                                        drainedAfterStop = generation == session && finishRequested
+                                        trace(if (drainedAfterStop) LockedCaptureEvent.STOP_DRAINED else LockedCaptureEvent.DRAINED_WITHOUT_STOP)
+                                        // Do not wait for a decoder FINAL after natural/capped EOF.
+                                        requireLockedStop(drained = true)
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    // Child cancellation alone does not cancel a suspended recognizer.
+                                    if (lockedCapture) this@coroutineScope.cancel(cancelled)
+                                    throw cancelled
                                 } finally {
                                     if (generation == session) releaseCapture()
                                 }
@@ -302,7 +382,7 @@ internal class SpeechInputController(
                         Unit
                     }
                     try {
-                        when (config.asr) {
+                        val recognized = when (config.asr) {
                             AsrProvider.SYSTEM -> error("System recognition uses its own recorder")
                             AsrProvider.LOCAL, AsrProvider.SHERPA_NCNN, AsrProvider.QWEN3_LOCAL -> recognizeLocal(
                                 context, if (!checkSpeaker) audio.frames else {
@@ -317,19 +397,42 @@ internal class SpeechInputController(
                                     }
                                     recording?.join()
                                     ensureActive()
+                                    requireLockedStop(drained = true)
                                     try {
                                         if (pause != null) AndroidAgentLogger.info("Eta overlay speech stage=verify")
-                                        SpeakerFilter.requireMatch(context, pcm) {
+                                        SpeakerFilter.requireMatch(context, pcm, timeReply = lockedCapture && lockedTimeReply) {
                                             if (recognitionTest) diagnostic = it
-                                            if (localOnly && !it.accepted) rejection = it.reason
+                                            if (overlayInput || localOnly) AndroidAgentLogger.info(
+                                                "Eta speech verification stage=command mode=${if (localOnly) "locked" else "overlay"} " +
+                                                    "reason=${it.reason.name} voicedMs=${it.voicedMs} windows=${it.windows}",
+                                            )
+                                            if (localOnly) {
+                                                verifiedSpeaker = it.reason == SpeakerReason.MATCH
+                                                if (!it.accepted) rejection = it.reason
+                                            }
                                         }
                                     } catch (error: LinkageError) {
                                         throw SpeechFailure(SpeechErrorCode.CONFIGURATION, context.getString(R.string.speaker_unavailable))
                                     }
                                     ensureActive()
                                     if (SpeakerFilter.revision.value != speakerRevision) throw CancellationException()
+                                    // Never derive authorization from selected or enhanced audio.
+                                    val input = if (reference == null) pcm else kotlinx.coroutines.withContext(Dispatchers.Default) {
+                                        val worker = coroutineContext
+                                        val deadline = SystemClock.elapsedRealtime() + 1800L
+                                        try {
+                                            TargetSpeechMask.enhance(pcm, reference) { samples ->
+                                                worker.ensureActive()
+                                                check(SystemClock.elapsedRealtime() < deadline)
+                                                SpeakerFilter.commandEmbedding(context, samples)
+                                            }
+                                        } catch (_: LinkageError) { pcm }
+                                    }
+                                    ensureActive()
+                                    if (generation != session || captureAllowed?.invoke() == false ||
+                                        SpeakerFilter.revision.value != speakerRevision) throw CancellationException()
                                     Channel<ByteArray>(1).apply {
-                                        check(trySend(pcm).isSuccess)
+                                        check(trySend(input).isSuccess)
                                         close()
                                     }
                                 }, if (checkSpeaker) ({}) else begin,
@@ -362,8 +465,16 @@ internal class SpeechInputController(
                                 }
                             }
                         }
+                        if (lockedCapture) {
+                            // EOF is not approval, even if buffered audio decodes to nonblank text.
+                            requireLockedStop(drained = false)
+                            recording?.join()
+                            ensureActive()
+                            requireLockedStop(drained = true)
+                        }
+                        recognized
                     } finally {
-                        audio.cancel()
+                        if (!lockedCapture) audio.cancel()
                         recording?.cancel()
                     }
                 }
@@ -378,10 +489,18 @@ internal class SpeechInputController(
                 coroutineContext.ensureActive()
                 if (generation == session && captureAllowed?.invoke() != false && SpeakerFilter.revision.value == speakerRevision) {
                     val holdMode = mutableState.value.holdToTalk
+                    if (lockedCapture) {
+                        if (checkSpeaker && !verifiedSpeaker) throw CancellationException()
+                        // FINAL and acknowledged drain are complete. Retire this generation
+                        // before calling out, without cancelling the delivering coroutine.
+                        job = null
+                    }
                     this@SpeechInputController.cancel()
                     diagnostic?.let { mutableState.value = SpeechInputState(speakerDiagnostic = it) }
                     if (holdMode && onHoldResult != null) {
                         onHoldResult(final)
+                    } else if (localOnly && verifiedSpeaker && onVerifiedLocalResult != null) {
+                        onVerifiedLocalResult.invoke(final, speakerRevision)
                     } else {
                         onResult(final)
                     }
@@ -402,11 +521,14 @@ internal class SpeechInputController(
                     )
                 }
             } finally {
+                reference?.clear()
+                trace(LockedCaptureEvent.END)
                 speakerChanges.cancel()
                 revocation?.cancel()
                 if (generation == session) this@SpeechInputController.cancel()
             }
         }
+        job?.start()
     }
 
     /** 纠错失败不影响交付；只有纠错仍属于当前会话时才展示进度。 */
@@ -491,10 +613,35 @@ internal class SpeechInputController(
     private fun finishCapture(pcmEndpoint: Boolean) {
         if (!mutableState.value.active || finishRequested) return
         pendingSystemResult?.let { deliverSystem(generation, it, systemCaptureAllowed); return }
-        finishRequested = true
         if (!pcmEndpoint && mutableState.value.phase == EtaSpeechPhase.STARTING) { cancel(); return }
         val session = generation
-        recorder?.finish()
+        val acceptStop = acceptLockedStop
+        if (acceptStop != null) {
+            val audio = recorder ?: return
+            // The wrapper can still be draining after the source has already ended.
+            // Only acknowledgement from the live source authorizes locked delivery.
+            if (!capturing || job?.isActive != true || pendingLockedStop != null) return
+            // Source shutdown may resume EOF readers before finishIfRecording returns.
+            // They must wait for its verdict, not treat an in-flight attempt as approval.
+            val pending = CompletableDeferred<Unit>()
+            pendingLockedStop = pending
+            try {
+                val accepted = acceptStop(audio)
+                if (generation != session) return
+                if (!accepted) {
+                    // There may be neither EOF nor a decoder callback after rejection.
+                    cancel()
+                    return
+                }
+                finishRequested = true
+            } finally {
+                if (generation == session) pendingLockedStop = null
+                pending.complete(Unit)
+            }
+        } else {
+            finishRequested = true
+            recorder?.finish()
+        }
         if (generation != session) return
         if (pcmEndpoint) AndroidAgentLogger.info("Eta speech endpoint code=pcm_stop")
         system?.finish()
@@ -510,6 +657,8 @@ internal class SpeechInputController(
     fun cancel() {
         generation++
         finishRequested = false
+        acceptLockedStop = null
+        pendingLockedStop = null
         // 先取消识别协程，避免关闭录音通道被当作正常录音完成而提交请求。
         job?.cancel(); job = null
         autoSubmit = false

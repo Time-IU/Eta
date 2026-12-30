@@ -1,0 +1,15 @@
+<resources>
+    <string name="locked_todo_summary">仅说日期会追问几点。定时待办由 Eta 提前 3 分钟提醒，时间不足则到点提醒。无时间的待办只记录。</string>
+    <string name="locked_todo_empty">还没有本地待办。</string>
+    <string name="locked_todo_manage_failed">无法读取或更新本地待办。</string>
+    <string name="locked_todo_open">未完成</string>
+    <string name="locked_todo_done">已完成</string>
+    <string name="locked_todo_clear">清除已完成待办</string>
+    <string name="locked_todo_not_run">未执行锁屏操作。</string>
+    <string name="locked_todo_reminder_time_required">请说明日期和事项，例如「提醒我明天买鱼」。未创建提醒。</string>
+    <string name="locked_todo_reminder_unavailable">未能确定时间或事项，未创建。可说「提醒我后天早上八点买鱼」。</string>
+    <string name="locked_todo_created">已添加到 Eta 本地待办（无提醒）。</string>
+    <string name="locked_todo_full">本地待办已满，请解锁后管理。</string>
+    <string name="locked_todo_failed">未能添加待办。</string>
+    <string name="locked_todo_countdown">%1$d 秒后添加无提醒待办</string>
+</resources>

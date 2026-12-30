@@ -31,7 +31,11 @@
     <string name="subagent_team_apply">Apply to draft</string>
     <string name="subagent_team_save_failed">Could not save commander settings</string>
     <string name="subagent_team_not_granted">Model not authorized. Grant access or select another model.</string>
-    <string name="subagent_team_commander_not_granted">The commander model is not authorized for members. Grant access or select another model.</string>
+    <string name="subagent_team_commander_not_granted">Members cannot use the current conversation model. Grant access or choose an authorized model for each member.</string>
+    <string name="subagent_team_grant_current">Authorize current model</string>
+    <string name="subagent_team_grant_detail">%1$s\n%2$s\n\nThis adds only this model to the subagent allowlist immediately. Other grants will not change. Member requests may incur charges.</string>
+    <string name="subagent_team_grant_confirm">Grant access</string>
+    <string name="subagent_team_grant_changed">Model grants changed. Review them and try again.</string>
     <string name="subagent_team_unsupported">This model does not support the selected reasoning effort.</string>
     <string name="subagent_team_effort_not_granted">Reasoning effort not authorized. Choose an authorized level.</string>
     <string name="subagent_team_no_effort">No supported reasoning level is authorized. Review model grants.</string>

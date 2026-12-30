@@ -1,0 +1,9 @@
+<resources>
+    <string name="enroll_scenes_hint">用平常的音量錄三段，每段手動開始和停止。確認儲存才會替換原聲紋。</string>
+    <string name="enroll_close_pose">近講 · 手持手機，距嘴約 20–30 公分，正對手機自然說話。</string>
+    <string name="enroll_close_command">%1$s，幫我設一個明天早上七點的鬧鐘，再提醒我出門前帶上鑰匙。</string>
+    <string name="enroll_desk_pose">桌面 · 手機平放在約 50 公分外的桌上，坐直面向手機，不用湊近。</string>
+    <string name="enroll_desk_command">%1$s，幫我查一下明天早上的天氣，看看上班路上需不需要帶傘。</string>
+    <string name="enroll_side_pose">偏側 · 手機仍平放在約 50 公分外的桌上，頭向左或右轉約 30 度，保持平常音量。</string>
+    <string name="enroll_side_command">%1$s，今天傍晚六點提醒我，下班回來的路上到超市買點牛奶和麵包。</string>
+</resources>

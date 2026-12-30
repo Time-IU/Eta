@@ -80,13 +80,31 @@ internal class MarkdownDocumentBuilder(
                 val reused = cache[node.startOffset]
                     ?.takeIf { it.renderedSource == renderedSlice && it.originalSource == originalSlice }
                     ?.block
+                    ?.takeIf { block ->
+                        node.type != MarkdownElementTypes.CODE_FENCE ||
+                            (block is MarkdownCode && block.hasRealCloser == converter.hasOriginalFenceCloser(node))
+                    }
                 val block = reused ?: converter.convert(node) ?: continue
                 nextCache[node.startOffset] = CachedBlock(renderedSlice, originalSlice, block)
-                add(block)
+                // Do not cache final-only recovery as part of the reusable AST block.
+                add(if (isComplete && node.type == MarkdownElementTypes.CODE_FENCE && block is MarkdownCode) {
+                    block.recoverSvgAtEof(node, originalSource)
+                } else block)
             }
         }
         cache = nextCache
         return MarkdownDocument(blocks = blocks, revealKeys = blocks.revealKeys(), inlineStyle = style)
+    }
+
+    private fun MarkdownCode.recoverSvgAtEof(node: ASTNode, originalSource: String): MarkdownCode {
+        if (hasRealCloser || !language.equals(RichReplyCapabilities.svgFence, ignoreCase = true)) return this
+        val bodyStart = node.children.firstOrNull { it.type == MarkdownTokenTypes.EOL }?.endOffset ?: return this
+        if (originalSource.length - bodyStart !in 1..SafeSvg.MAX_SOURCE_BYTES) return this
+        val rawBody = originalSource.substring(bodyStart)
+        // Validate the whole original suffix, never an XML prefix or a streaming projection.
+        fun normalizeLineBreaks(body: String) = body.trim().replace("\r\n", "\n")
+        if (normalizeLineBreaks(rawBody) != normalizeLineBreaks(text.text)) return this
+        return if (svgAttempt { SafeSvg.parse(rawBody) } != null) copy(hasCompleteSvgAtEof = true) else this
     }
 
     private fun ASTNode.canStartBareSvg(): Boolean = when (type) {
@@ -197,8 +215,7 @@ private class BlockConverter(
         if (body.endsWith('\n')) body.setLength(body.length - 1)
         val text = body.toString()
         // The streaming projection can append a synthetic closer beyond the original EOF.
-        val closer = node.child(MarkdownTokenTypes.CODE_FENCE_END)
-        val realCloser = closer != null && closer.startOffset < closer.endOffset && closer.endOffset <= originalSource.length
+        val realCloser = hasOriginalFenceCloser(node)
         val chart = RichReplyCapabilities.readChart(language, realCloser, text)
         return MarkdownCode(
             node.startOffset, language, AnnotatedString(text), sourceRuns = runs, chart = chart,
@@ -207,6 +224,22 @@ private class BlockConverter(
             taskPlan = if (realCloser && language == RichReplyCapabilities.taskFence) parseMarkdownTaskPlan(text) else null,
             hasMermaidPreview = realCloser && language == RichReplyCapabilities.mermaidFence,
         )
+    }
+
+    fun hasOriginalFenceCloser(node: ASTNode): Boolean =
+        node.child(MarkdownTokenTypes.CODE_FENCE_END)?.let(::isOriginalFenceCloser) == true
+
+    private fun isOriginalFenceCloser(closer: ASTNode): Boolean {
+        val start = closer.startOffset
+        val end = closer.endOffset
+        if (start >= end || end > originalSource.length ||
+            !originalSource.regionMatches(start, source, start, end - start)
+        ) return false
+        // Projection can replace discarded input inside the original length.
+        // The original marker must actually terminate that line.
+        var tail = end
+        while (tail < originalSource.length && originalSource[tail] in " \t\r") tail++
+        return tail == originalSource.length || originalSource[tail] == '\n'
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {

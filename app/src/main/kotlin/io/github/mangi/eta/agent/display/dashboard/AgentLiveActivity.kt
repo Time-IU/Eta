@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import io.github.mangi.eta.agent.runtime.QueuedNotifications
+import io.github.mangi.eta.agent.runtime.RunProgressNotifier
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.runtime.FluidNotificationPolicy
@@ -110,13 +111,17 @@ internal object AgentLiveActivityBridge {
 
     /** 上一次发布的会话 key：clear 时用它算出该撤哪一张。 */
     @Volatile
-    private var lastConversationKey = ""
+    private var lastConversationKey: String? = null
 
     private fun idFor(conversationKey: String): Int =
         if (conversationKey.isBlank()) SessionNotificationIds.IDLE_NOTIFICATION_ID
         else SessionNotificationIds.idFor(conversationKey)
 
     fun publish(context: Context, spec: AgentLiveSpec) {
+        if (spec.runId.isNotBlank()) {
+            RunProgressNotifier.updateDashboard(spec)
+            return
+        }
         val app = context.applicationContext
         val manager = QueuedNotifications(app)
         manager.createNotificationChannel(
@@ -134,12 +139,13 @@ internal object AgentLiveActivityBridge {
     fun clear(context: Context) {
         val app = context.applicationContext
         val manager = QueuedNotifications(app)
-        runCatching { manager.cancel(idFor(lastConversationKey)) }
-        lastConversationKey = ""
+        RunProgressNotifier.updateDashboard(null)
+        lastConversationKey?.let { key -> runCatching { manager.cancel(idFor(key)) } }
+        lastConversationKey = null
     }
 
-    fun build(app: Context, spec: AgentLiveSpec): Notification {
-        val builder = Notification.Builder(app, CHANNEL)
+    fun build(app: Context, spec: AgentLiveSpec, channel: String = CHANNEL): Notification {
+        val builder = Notification.Builder(app, channel)
                 .etaBrand(app)
             .setContentTitle(spec.title)
             .setContentText(body(spec))

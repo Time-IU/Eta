@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.voice.CustomWakePhrase
 import io.github.mangi.eta.agent.voice.EtaWakeService
-import io.github.mangi.eta.agent.voice.LockedWakeOptions
 import io.github.mangi.eta.agent.voice.WakeMode
 import io.github.mangi.eta.agent.voice.WakeOptions
 import io.github.mangi.eta.agent.voice.WakePhrase
@@ -36,12 +35,12 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
-internal fun WakeWordSection(recognitionEnabled: Boolean) {
+internal fun WakeWordSection(recognitionEnabled: Boolean, onOpenLockedSkills: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val current by EtaWakeService.requestedMode.collectAsStateWithLifecycle()
     val listening by EtaWakeService.listeningMode.collectAsStateWithLifecycle()
-    var pending by remember { mutableStateOf(WakeMode.OFF) }
+    var pending by rememberSaveable { mutableStateOf(WakeMode.OFF) }
     var phrase by remember { mutableStateOf(WakeOptions.phrase(context)) }
     var customText by remember { mutableStateOf(WakeOptions.customText(context)) }
     var draft by rememberSaveable { mutableStateOf(customText) }
@@ -54,10 +53,9 @@ internal fun WakeWordSection(recognitionEnabled: Boolean) {
         runCatching { EtaWakeService.select(context, mode) }
             .onFailure { Toast.makeText(context, R.string.wake_failed, Toast.LENGTH_LONG).show() }
     }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants[Manifest.permission.RECORD_AUDIO] == true && grants[Manifest.permission.POST_NOTIFICATIONS] == true) {
-            applyMode(pending)
-        } else Toast.makeText(context, R.string.wake_permission, Toast.LENGTH_LONG).show()
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && pending != WakeMode.OFF) applyMode(pending)
+        else if (!granted) Toast.makeText(context, R.string.wake_permission, Toast.LENGTH_LONG).show()
         pending = WakeMode.OFF
     }
     SpeechGroupCard {
@@ -72,36 +70,17 @@ internal fun WakeWordSection(recognitionEnabled: Boolean) {
                     else if (!recognitionEnabled) Toast.makeText(context, R.string.wake_enable_recognition, Toast.LENGTH_LONG).show()
                     else {
                         pending = mode
-                        request.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                        request.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
             },
         )
-        if (current == WakeMode.ALWAYS) {
-            var optedIn by remember(context) { mutableStateOf(LockedWakeOptions.optedIn(context)) }
-            SwitchPreference(
-                title = stringResource(R.string.locked_wake_direct_answers),
-                summary = stringResource(R.string.locked_wake_direct_answers_summary),
-                checked = optedIn,
-                onCheckedChange = {
-                    LockedWakeOptions.setOptedIn(context, it)
-                    optedIn = it
-                },
-            )
-            if (optedIn) {
-                var weather by remember(context) { mutableStateOf(LockedWakeOptions.weatherOptedIn(context)) }
-                SwitchPreference(
-                    title = stringResource(R.string.locked_weather_title),
-                    summary = stringResource(R.string.locked_weather_summary),
-                    checked = weather,
-                    onCheckedChange = {
-                        LockedWakeOptions.setWeather(context, it)
-                        weather = it
-                    },
-                )
-            }
-        }
+        io.github.mangi.eta.ui.components.SettingsArrowPreference(
+            title = stringResource(R.string.locked_skills_title),
+            onClick = onOpenLockedSkills,
+        )
     }
+    SpeechNote(stringResource(R.string.wake_note))
     SpeechGroupCard {
         GlassDropdownPreference(
             title = stringResource(R.string.wake_phrase),
@@ -183,7 +162,6 @@ internal fun WakeWordSection(recognitionEnabled: Boolean) {
     if (current != WakeMode.OFF) {
         SpeechNote(stringResource(if (listening == current) R.string.wake_listening else R.string.wake_idle))
     }
-    SpeechNote(stringResource(R.string.wake_note))
 }
 
 

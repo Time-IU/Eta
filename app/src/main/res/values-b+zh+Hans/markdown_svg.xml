@@ -21,5 +21,7 @@
     <string name="markdown_svg_native">原生预览</string>
     <string name="markdown_svg_compat_error">兼容预览不可用。</string>
     <string name="markdown_svg_native_error">原生预览不可用，可手动尝试兼容预览或保存已校验的 SVG。</string>
+    <string name="markdown_svg_clip_native_only">出于安全考虑，带裁剪的 SVG 仅支持原生预览。</string>
+    <string name="markdown_svg_clip_native_error">原生预览不可用。出于安全考虑，带裁剪的 SVG 不支持兼容预览。仍可查看源码或保存已校验的 SVG。</string>
     <string name="markdown_svg_saved_preview">高清导出不可用，已按预览尺寸保存 PNG 到 Pictures/Eta。</string>
 </resources>

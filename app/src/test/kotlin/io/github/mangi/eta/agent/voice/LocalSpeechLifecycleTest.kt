@@ -157,6 +157,34 @@ class LocalSpeechLifecycleTest {
         assertEquals(before, after)
     }
 
+    @Test fun lockedQuietModulatedSpeechStopsAtOneSecondOfRealPcm() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1000), localOnly = true)
+        idle()
+        val request = requests.single()
+        val forwarded = java.io.ByteArrayOutputStream()
+        val reader = scope.launch {
+            for (frame in request.frames) forwarded.write(frame)
+            request.result.complete("锁屏指令")
+        }
+        request.begin(); idle()
+        val capture = captures.single()
+        // Leave a whole 200 ms baseline after FakeCapture's synthetic first window.
+        val voice = endpointPcm(82, 220) + endpointPcm(116, 100) +
+            endpointPcm(91, 60) + endpointPcm(125, 100)
+        capture.frames.trySend(voice).getOrThrow(); idle()
+        assertFalse(capture.finished)
+        capture.frames.trySend(endpointPcm(82, 980)).getOrThrow(); idle()
+        assertFalse(capture.finished)
+        assertTrue(results.isEmpty())
+        capture.frames.trySend(endpointPcm(82, 20)).getOrThrow(); idle()
+        assertEquals(1, capture.acceptedStops)
+        assertTrue(capture.finished)
+        assertTrue(reader.isCompleted)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4) + voice + endpointPcm(82, 1000), forwarded.toByteArray())
+        assertEquals(listOf("锁屏指令"), results)
+    }
+
     @Test fun lockedRawPauseStopsAtConfiguredSilenceAndDeliversOnlyAfterEof() {
         val c = controller(automatic = true)
         c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1500), localOnly = true)
@@ -173,6 +201,7 @@ class LocalSpeechLifecycleTest {
         assertFalse(capture.finished)
         assertTrue(results.isEmpty())
         capture.raw(0, 20); idle()
+        assertEquals(1, capture.acceptedStops)
         assertTrue(capture.finished)
         assertTrue(reader.isCompleted)
         assertEquals(listOf("锁屏指令"), results)
@@ -193,6 +222,171 @@ class LocalSpeechLifecycleTest {
         checkDisabled(automatic = false)
         checkDisabled(held = true)
         checkDisabled(ms = 0)
+    }
+
+    @Test fun lockedManualFinishStillDeliversAfterDrain() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1000), localOnly = true)
+        idle()
+        val request = requests.single()
+        val reader = scope.launch {
+            for (frame in request.frames) assertTrue(frame.isNotEmpty())
+            request.result.complete("手动完成")
+        }
+        request.begin(); idle()
+        assertFalse(captures.single().finished)
+        c.finish(); c.finish(); idle()
+        assertEquals(1, captures.single().acceptedStops)
+        assertTrue(reader.isCompleted)
+        assertEquals(listOf("手动完成"), results)
+        assertEquals(1, after)
+    }
+
+    @Test fun lockedRejectedStopDoesNotWaitForEofOrFinal() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), localOnly = true); idle()
+        val request = requests.single()
+        request.begin(); idle()
+        val capture = captures.single()
+        capture.rejectStop = true
+        request.partial("不可提交"); capture.onPause(); idle()
+        assertEquals(1, capture.stopAttempts)
+        assertEquals(0, capture.acceptedStops)
+        assertTrue(request.ended)
+        assertFalse(c.state.value.active)
+        assertEquals(1, after)
+        request.result.complete("迟到结果"); idle()
+        assertTrue(results.isEmpty())
+    }
+
+    @Test fun lockedUnconfirmedDrainEndsEvenWhenDecoderNeverReturns() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), localOnly = true); idle()
+        val request = requests.single()
+        request.begin(); idle()
+        request.partial("截断预览")
+        captures.single().endNaturally(); idle()
+        assertTrue(request.ended)
+        assertFalse(c.state.value.active)
+        assertTrue(results.isEmpty())
+        assertEquals(1, after)
+    }
+
+    @Test fun lockedFinalWaitsForDrainAndDoesNotAbortSuccessfulCapture() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), localOnly = true); idle()
+        val request = requests.single()
+        request.begin(); idle()
+        val capture = captures.single()
+        val drain = CompletableDeferred<Unit>()
+        capture.drain = drain
+        request.partial("预览"); capture.onPause(); idle()
+        request.result.complete("完整结果"); idle()
+        assertTrue(results.isEmpty())
+        assertEquals(0, after)
+        drain.complete(Unit); idle()
+        capture.onPause(); c.finish(); request.partial("过期"); idle()
+        assertEquals(listOf("完整结果"), results)
+        assertEquals(1, after)
+        assertEquals(0, capture.aborts)
+        assertFalse(c.state.value.active)
+    }
+
+    @Test fun lockedDecodeTimeoutNeverPromotesPreviewAfterDrain() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), localOnly = true); idle()
+        val request = requests.single()
+        request.begin(); idle()
+        request.partial("不可发送"); captures.single().onPause(); idle()
+        request.result.completeExceptionally(SpeechFailure(SpeechErrorCode.TIMEOUT, "识别超时")); idle()
+        assertTrue(results.isEmpty())
+        assertFalse(c.state.value.active)
+        assertEquals("识别超时", c.state.value.error)
+    }
+
+    @Test fun lockedNaturalEofCannotDeliverWithoutAStop() {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1000), localOnly = true)
+        idle()
+        val request = requests.single()
+        request.begin(); idle()
+        val capture = captures.single()
+        capture.endNaturally(); idle()
+        assertFalse(capture.finished)
+        request.endpoint(); c.finish(); idle() // Too late, and local ASR is not a trusted stop source.
+        request.result.complete("不应执行"); idle()
+        assertTrue(results.isEmpty())
+        assertFalse(c.state.value.active)
+    }
+
+    @Test fun lockedTapAfterSourceEofWhileForwardingIsBlockedCannotDeliver() = checkBufferedEof(lateTap = true)
+
+    @Test fun lockedPcmEndpointFoundInBufferedFramesAfterSourceEofCannotDeliver() = checkBufferedEof(lateTap = false)
+
+    private fun checkBufferedEof(lateTap: Boolean) {
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1000), localOnly = true)
+        idle()
+        val request = requests.single()
+        request.begin(); idle()
+        val capture = captures.single()
+        // The seed and ten quiet frames block the wrapper's tenth PCM send behind its
+        // bounded output buffer. The endpoint-bearing input remains queued at the source.
+        repeat(10) { capture.frames.trySend(endpointPcm(40, 20)).getOrThrow() }
+        idle()
+        if (!lateTap) {
+            capture.frames.trySend(endpointPcm(1200, 400)).getOrThrow()
+            capture.frames.trySend(endpointPcm(40, 1020)).getOrThrow()
+        }
+        capture.endNaturally(); idle()
+        assertTrue(capture.sourceEnded)
+        assertEquals(0, after) // Source closed, but wrapper has not drained or released.
+        if (lateTap) c.finish()
+        val reader = scope.launch {
+            for (frame in request.frames) assertTrue(frame.isNotEmpty())
+            request.result.complete("残缺指令")
+        }
+        idle()
+        assertTrue(reader.isCompleted)
+        assertEquals(1, capture.stopAttempts)
+        assertEquals(0, capture.acceptedStops)
+        assertTrue(results.isEmpty())
+        assertFalse(c.state.value.active)
+        assertEquals(1, after)
+    }
+
+    @Test fun lockedStopCannotBeAcceptedAfterPermissionRevocation() {
+        var allowed = true
+        val c = controller(automatic = true)
+        c.start(SpeechSettings(asr = AsrProvider.LOCAL), captureAllowed = { allowed }, localOnly = true)
+        idle()
+        val request = requests.single()
+        request.begin(); idle()
+        allowed = false
+        c.finish(); captures.single().onPause(); idle()
+        assertEquals(0, captures.single().stopAttempts)
+        request.result.complete("禁止交付"); idle()
+        assertTrue(results.isEmpty())
+    }
+
+    @Test fun lockedOldGenerationCannotStopOrDeliverIntoTheReplacement() {
+        val c = controller(automatic = true)
+        val config = SpeechSettings(asr = AsrProvider.LOCAL, autoSendSilenceMs = 1000)
+        c.start(config, localOnly = true); idle()
+        val oldRequest = requests.single()
+        oldRequest.begin(); idle()
+        val oldSource = captures.single()
+        c.start(config, localOnly = true); idle()
+        val current = requests.last()
+        current.begin(); idle()
+        oldSource.onPause()
+        oldRequest.endpoint(); oldRequest.result.complete("旧轮次"); idle()
+        assertEquals(0, captures.last().stopAttempts)
+        assertTrue(results.isEmpty())
+        c.finish(); idle()
+        current.result.complete("当前轮次"); idle()
+        assertEquals(1, captures.last().acceptedStops)
+        assertEquals(listOf("当前轮次"), results)
     }
 
     @Test fun lockedPauseCannotDeliverAfterPermissionRevocationDuringDecode() {
@@ -326,15 +520,33 @@ class LocalSpeechLifecycleTest {
         private val stopped = CompletableDeferred<Unit>()
         var started = false
         var finished = false
+        var sourceEnded = false
+        var rejectStop = false
+        var drain: CompletableDeferred<Unit>? = null
+        var aborts = 0
+        var stopAttempts = 0
+        var acceptedStops = 0
         override suspend fun record(onReady: () -> Unit, onLevel: (Float) -> Unit) {
             started = true
             try {
                 onReady(); onLevel(0.42f)
                 frames.send(byteArrayOf(1, 2, 3, 4))
                 stopped.await()
-            } finally { frames.close() }
+                drain?.await()
+            } finally {
+                sourceEnded = true
+                frames.close()
+            }
         }
+        fun endNaturally() { stopped.complete(Unit) }
         override fun finish() { finished = true; stopped.complete(Unit) }
-        override fun cancel() { finish(); frames.cancel() }
+        override fun finishIfRecording(): Boolean {
+            stopAttempts++
+            if (rejectStop || !started || !stopped.complete(Unit)) return false
+            acceptedStops++
+            finished = true
+            return true
+        }
+        override fun cancel() { aborts++; finish(); frames.cancel() }
     }
 }

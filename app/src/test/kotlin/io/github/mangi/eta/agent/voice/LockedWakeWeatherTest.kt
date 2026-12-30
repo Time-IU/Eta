@@ -1,11 +1,19 @@
 package io.github.mangi.eta.agent.voice
 
 import io.github.mangi.eta.agent.device.DeviceLocationProvider.Result.Available
+import io.github.mangi.eta.agent.voice.LockedWakeWeather.withWeatherAuthorization
+import java.io.IOException
+import java.lang.reflect.Proxy
 import java.time.Instant
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.Interceptor
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +61,30 @@ class LockedWakeWeatherTest {
             assertNull(LockedWakeWeather.describe(bad, 1, now))
         }
         assertNull(LockedWakeWeather.describe(response, 3, now))
+    }
+
+    @Test fun rechecksPermissionAtNetworkWriteAndDeniesMissingGuard() {
+        val request = requireNotNull(LockedWakeWeather.requestFor(location))
+        var enabled = true
+        var writes = 0
+        val tagged = request.withWeatherAuthorization { enabled }
+        fun networkWrite(input: Request) = LockedWakeWeather.sendGuard.intercept(
+            Proxy.newProxyInstance(Interceptor.Chain::class.java.classLoader, arrayOf(Interceptor.Chain::class.java)) { _, method, _ ->
+                when (method.name) {
+                    "request" -> input
+                    "proceed" -> {
+                        writes++
+                        Response.Builder().request(input).protocol(Protocol.HTTP_1_1).code(200).message("OK").build()
+                    }
+                    else -> error("unexpected chain method: ${method.name}")
+                }
+            } as Interceptor.Chain,
+        )
+        assertEquals(200, networkWrite(tagged).code)
+        enabled = false
+        assertThrows(IOException::class.java) { networkWrite(tagged) }
+        assertThrows(IOException::class.java) { networkWrite(request) }
+        assertEquals(1, writes)
     }
 
     @Test fun revocationBlocksStartAndDiscardsResult() = runBlocking {

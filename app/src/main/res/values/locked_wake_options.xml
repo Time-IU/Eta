@@ -1,6 +1,17 @@
 <resources>
     <string name="locked_wake_direct_answers">Answer questions on the lock screen</string>
-    <string name="locked_wake_direct_answers_summary">Only the current question is sent to the configured model. Others nearby may ask questions and see or hear the answers. Sensitive actions require unlocking.</string>
+    <string name="locked_wake_direct_answers_summary">For general questions and writing, only the current question goes to the configured model. No history, memory or tools. Others may hear replies.</string>
     <string name="locked_weather_title">Lock screen weather</string>
-    <string name="locked_weather_summary">For local forecasts, share a recent location rounded to 0.1° with Open-Meteo. No question text is sent.</string>
+    <string name="locked_weather_summary">For local forecasts, share a recent location rounded to 0.1° with Open-Meteo. No question text is sent. Turning off the skill or revoking location permission cannot recall data already sent.</string>
+    <string name="locked_skills_title">Lock screen skills</string>
+    <string name="locked_skills_note">Requires always-on wake, local recognition and the assistant role. If voice matching is on, each utterance is checked. If off, others may use enabled skills. Unlock for critical settings and root.</string>
+    <string name="locked_skill_time">Current time</string>
+    <string name="locked_skill_date">Date and day of week</string>
+    <string name="locked_skill_alarm">Create a one-time alarm</string>
+    <string name="locked_skill_alarm_reason">Unavailable: both voiceprint checks and creation with read-back without opening the Clock app must be verified.</string>
+    <string name="locked_skill_timer">Start a timer</string>
+    <string name="locked_skill_timer_reason">Unavailable: no reliable lock screen timer interface.</string>
+    <string name="locked_skill_todo">To-dos and reminders</string>
+    <string name="locked_skill_todo_reason">Unavailable: lock screen to-do support is deferred.</string>
+    <string name="locked_skill_weather_source">%1$s\nSource: Open-Meteo</string>
 </resources>

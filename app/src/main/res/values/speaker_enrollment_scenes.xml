@@ -1,0 +1,9 @@
+<resources>
+    <string name="enroll_scenes_hint">Record three samples at your usual volume. Start and stop each one manually. Only saving replaces your current voiceprint.</string>
+    <string name="enroll_close_pose">Close · Hold the phone 20–30 cm in front of you. Face it and speak normally.</string>
+    <string name="enroll_close_command">%1$s, set an alarm for seven tomorrow morning and remind me to bring my keys before I leave.</string>
+    <string name="enroll_desk_pose">Desk · Lay the phone flat on the desk about 50 cm away. Sit facing it without leaning in.</string>
+    <string name="enroll_desk_command">%1$s, what will the weather be like tomorrow morning? Should I take an umbrella on my way to work?</string>
+    <string name="enroll_side_pose">Side · Keep the phone on the desk about 50 cm away. Turn your head about 30° to either side and speak normally.</string>
+    <string name="enroll_side_command">%1$s, remind me at six this evening to stop by the grocery store and pick up some milk and bread.</string>
+</resources>

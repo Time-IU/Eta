@@ -18,11 +18,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -34,12 +36,28 @@ internal object LockedWakeWeather {
     private const val NETWORK_ERROR = "暂时连不上天气服务，请稍后再试。"
     private const val MAX_BYTES = 32_768L
     private val days = listOf("今天", "明天", "后天")
+    private class SendAuthorization(val allowed: () -> Boolean)
+
+    internal fun Request.withWeatherAuthorization(allowed: () -> Boolean): Request =
+        newBuilder().tag(SendAuthorization::class.java, SendAuthorization(allowed)).build()
+
+    private fun Request.maySendWeather() = tag(SendAuthorization::class.java)?.allowed?.invoke() == true
+
+    // Runs on the OkHttp thread after connection setup, just before writing HTTP headers.
+    // Cancelling after bytes have left the device cannot recall them.
+    internal val sendGuard = Interceptor { chain ->
+        val request = chain.request()
+        if (!request.maySendWeather()) throw IOException("locked_weather_denied")
+        chain.proceed(request)
+    }
+
     private val client by lazy {
         // Separate from authenticated clients, cookies, caches and logging interceptors.
         OkHttpClient.Builder()
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
+            .addNetworkInterceptor(sendGuard)
             .callTimeout(5, TimeUnit.SECONDS)
             .build()
     }
@@ -62,7 +80,11 @@ internal object LockedWakeWeather {
             }
             failure = NETWORK_ERROR
             return guarded(::authorized) {
-                val body = withTimeoutOrNull(5_500L) { read(client.newCall(request)) }
+                val body = withTimeoutOrNull(5_500L) {
+                    val sendContext = currentCoroutineContext()
+                    val authorizedRequest = request.withWeatherAuthorization { sendContext.isActive && authorized() }
+                    read(client.newCall(authorizedRequest))
+                }
                 if (body == null) NETWORK_ERROR else describe(body, daysAhead, Instant.now())
                     ?: "天气预报数据不完整，请稍后再试。"
             }
@@ -103,6 +125,10 @@ internal object LockedWakeWeather {
 
     private suspend fun read(call: Call): String? = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { call.cancel() }
+        if (!continuation.isActive || !call.request().maySendWeather()) {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = continuation.resume(null)
 

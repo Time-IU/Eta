@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.voice.EnrollmentScene
+import io.github.mangi.eta.agent.voice.WakeOptions
 import io.github.mangi.eta.agent.voice.SPEAKER_SEGMENT_COUNT
 import io.github.mangi.eta.agent.voice.speakerSegmentConsistent
 import io.github.mangi.eta.agent.voice.SpeakerFilter
@@ -35,7 +37,22 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-private val speakerReadings = listOf(R.string.speaker_reading_one, R.string.speaker_reading_two, R.string.speaker_reading_three)
+@Composable
+private fun EnrollmentPrompt(scene: EnrollmentScene) {
+    val context = LocalContext.current
+    val wake = when (WakeOptions.phrase(context)) {
+        WakePhrase.HELLO -> stringResource(R.string.wake_phrase_hello)
+        WakePhrase.REPEATED -> stringResource(R.string.wake_phrase_repeat)
+        WakePhrase.CUSTOM -> WakeOptions.customText(context).ifBlank { context.getString(R.string.wake_phrase_hello) }
+    }
+    val (guide, reading) = when (scene) {
+        EnrollmentScene.CLOSE -> R.string.enroll_close_pose to R.string.enroll_close_command
+        EnrollmentScene.DESK -> R.string.enroll_desk_pose to R.string.enroll_desk_command
+        EnrollmentScene.OFF_AXIS -> R.string.enroll_side_pose to R.string.enroll_side_command
+    }
+    SpeechNote(stringResource(guide))
+    SpeechNote(stringResource(reading, wake))
+}
 
 @Composable
 internal fun SpeakerFilterSection(local: Boolean) {
@@ -75,7 +92,7 @@ internal fun SpeakerFilterSection(local: Boolean) {
             stopSignal = stop
             val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
-                    val vector = SpeakerFilter.captureSegment(context, stop) { elapsed = it; status = null }
+                    val vector = SpeakerFilter.captureSegment(context, stop, EnrollmentScene.entries[index]) { elapsed = it; status = null }
                     val others = accepted.filterIndexed { i, _ -> i != index }
                     if (!speakerSegmentConsistent(others, vector)) {
                         throw SpeakerFilter.RejectedSegment(SpeakerSegmentIssue.INCONSISTENT)
@@ -125,7 +142,7 @@ internal fun SpeakerFilterSection(local: Boolean) {
         if (accepted == null || !local) {
             ArrowPreference(
                 title = stringResource(R.string.speaker_enroll),
-                summary = stringResource(status ?: R.string.speaker_enroll_hint),
+                summary = stringResource(status ?: R.string.enroll_scenes_hint),
                 enabled = local && recording == null,
                 onClick = { segment = 0; draft = emptyList(); status = null },
             )
@@ -163,12 +180,7 @@ internal fun SpeakerFilterSection(local: Boolean) {
             } else {
                 SpeechFieldColumn {
                     SpeechNote(stringResource(R.string.speaker_enroll_step, segment + 1, SPEAKER_SEGMENT_COUNT))
-                    SpeechNote(stringResource(when (segment) {
-                        0 -> R.string.speaker_guide_one
-                        1 -> R.string.speaker_guide_two
-                        else -> R.string.speaker_guide_three
-                    }))
-                    SpeechNote(stringResource(speakerReadings[segment]))
+                    EnrollmentPrompt(EnrollmentScene.entries[segment])
                 }
                 val progress = elapsed
                 val limit = SpeakerFilter.SEGMENT_LIMIT_SECONDS

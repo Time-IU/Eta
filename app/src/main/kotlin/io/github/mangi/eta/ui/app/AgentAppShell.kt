@@ -897,6 +897,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.PromptToolGroups -> stringResource(R.string.prompt_groups_title)
     is AppRoute.SpeechSettings -> stringResource(R.string.speech_settings_title)
     is AppRoute.SpeechRecognition -> stringResource(R.string.speech_recognition_title)
+    is AppRoute.LockedWakeSkills -> stringResource(R.string.locked_skills_title)
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
     is AppRoute.SpeechOss -> stringResource(R.string.speech_oss_title)
     is AppRoute.AppearanceSettings -> stringResource(R.string.appearance_title)

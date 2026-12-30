@@ -88,6 +88,9 @@ sealed interface AppRoute : NavKey {
     data object SpeechRecognition : AppRoute
 
     @Serializable
+    data object LockedWakeSkills : AppRoute
+
+    @Serializable
     data object SpeechSynthesis : AppRoute
 
     @Serializable

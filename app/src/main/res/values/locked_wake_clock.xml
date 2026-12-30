@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="locked_alarm_summary">Relative alarms round up to the next minute. Use a timer for exact seconds.</string>
+    <string name="locked_timer_summary">Uses Clock first. Otherwise Eta shows a countdown notification and alerts at the end.</string>
+    <string name="locked_clock_countdown">Starting in %1$d seconds</string>
+    <string name="locked_clock_preview_heading">Parsed command</string>
+    <string name="locked_clock_not_run">No action taken. Use one clear command and make sure the skill and voiceprint checks are enabled.</string>
+    <string name="locked_alarm_phrase_unsupported">This alarm phrase is not supported. Try “set an alarm for 07:30”.</string>
+    <string name="locked_alarm_time_required">No alarm time was heard. Repeat a complete command, such as “set an alarm for 07:30”.</string>
+    <string name="locked_alarm_day_part_required">Include AM or PM and repeat the complete command, such as “set an alarm for 7:30 am”.</string>
+    <string name="locked_alarm_skill_disabled">The lock-screen alarm skill is off. No alarm was created.</string>
+    <string name="locked_alarm_voiceprint_required">Voice authorization is no longer valid. No alarm created.</string>
+    <string name="locked_alarm_preview">One-time alarm: %1$s at %2$s</string>
+    <string name="locked_alarm_date_unsupported">Date does not match the next alarm or the time is unclear. No alarm created.</string>
+    <string name="locked_alarm_time_changed">The next occurrence changed or cannot be determined safely. No alarm was created.</string>
+    <string name="locked_alarm_created">One-time alarm created and verified.</string>
+    <string name="locked_alarm_permission">Eta does not have permission to use the system Clock interface. No alarm was created.</string>
+    <string name="locked_alarm_unsupported">No compatible system Clock interface is available. No alarm was created.</string>
+    <string name="locked_alarm_manual_only">Android does not mark this Clock app as a system app, so Eta did not create an alarm. Open Clock to set it manually.</string>
+    <string name="locked_alarm_open_after_unlock">Unlock and open Clock</string>
+    <string name="locked_alarm_open_unavailable">Could not open the alarm list in Clock. Eta did not create an alarm.</string>
+    <string name="locked_alarm_unknown">The alarm may have been created. Check the Clock app after unlocking; do not repeat the command.</string>
+    <string name="locked_timer_preview">Timer: %1$s (HH:mm:ss)</string>
+    <string name="locked_timer_started">Eta timer started.</string>
+    <string name="locked_timer_exact_permission">Timer needs Alarms &amp; reminders access</string>
+    <string name="locked_timer_notification_permission">Timer needs notifications enabled</string>
+    <string name="locked_timer_unavailable">Eta timer is unavailable on this device.</string>
+    <string name="locked_timer_unknown">The timer may have started. Do not repeat the command.</string>
+    <string name="locked_timer_settings_unavailable">Could not open this system settings page.</string>
+    <string name="locked_timer_channel">Eta timers</string>
+    <string name="locked_timer_finished">Time is up.</string>
+    <string name="locked_alarm_duplicate">An enabled alarm already has this time. No new alarm was created.</string>
+</resources>

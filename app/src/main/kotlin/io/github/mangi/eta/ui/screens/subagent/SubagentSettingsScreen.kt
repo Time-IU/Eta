@@ -128,12 +128,13 @@ internal fun SubagentSettingsScreen(
         AgentModelPickerProjector.project(providers, primaryProviderId, primaryModelId)
     }
     val modelIndex = remember(providers) { SubagentModelIndex(providers) }
+    val actualModel = conversationModel ?: pickerState.selectedModel
     val resolvedSecondary = modelIndex.resolve(subagentSettings.modelId)
     var showCommander by remember { mutableStateOf(false) }
     if (showCommander) {
         CommanderSettingsScreen(
             subagentSettings, modelIndex, pickerState, subagentEnabled,
-            actualModel = conversationModel ?: pickerState.selectedModel,
+            actualModel = actualModel,
         ) { showCommander = false }
         return
     }
@@ -499,7 +500,7 @@ internal fun SubagentSettingsScreen(
         }
 
         item(key = "advanced_subagent_settings") {
-            SubagentAdvancedSettings(subagentSettings, pickerState, modelIndex, subagentEnabled)
+            SubagentAdvancedSettings(subagentSettings, pickerState, modelIndex, subagentEnabled, actualModel?.dispatchId)
         }
 
         item(key = "builtin_group") {
@@ -649,6 +650,7 @@ private fun SubagentAdvancedSettings(
     pickerState: AgentModelPickerUiState,
     index: SubagentModelIndex,
     enabled: Boolean,
+    primaryKey: String?,
 ) {
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
@@ -699,7 +701,8 @@ private fun SubagentAdvancedSettings(
             stringResource(R.string.subagent_team_grants),
             if (settings.effectiveGrants.isEmpty()) stringResource(R.string.subagent_team_empty)
             else stringResource(R.string.subagent_team_count, settings.effectiveGrants.size),
-            enabled && settings.allowModelSelection && !saving,
+            // Existing grants also constrain followers when selection overrides are off.
+            enabled && (settings.allowModelSelection || settings.effectiveGrants.isNotEmpty()) && !saving,
         ) {
             selected = settings.effectiveGrants.map { index.canonical(it.modelId) }.toSet()
             query = TextFieldState()
@@ -742,10 +745,9 @@ private fun SubagentAdvancedSettings(
                 GlassTextField(state = query, label = stringResource(R.string.subagent_team_model_search), lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
                 TextButton(text = stringResource(R.string.subagent_team_clear), enabled = !saving, onClick = { selected = emptySet() })
                 if (settings.commander.enabled) {
-                    val primaryKey = pickerState.selectedModel?.dispatchId
                     val conflict = remember(settings, selected, index, primaryKey) {
                         SubagentAuthorization(index.update(settings, selected), index)
-                            .validateDraft(settings.commander, primaryKey)
+                            .conversationConflict(settings.commander, primaryKey)
                     }
                     // Warn, but never prevent revoking a grant.
                     conflict?.let { Text(it.message(resources), color = StatusError) }

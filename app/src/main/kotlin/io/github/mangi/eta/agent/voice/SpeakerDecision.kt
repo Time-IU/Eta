@@ -39,16 +39,18 @@ internal fun evaluateSpeaker(
     threshold: Double,
     template: SpeakerTemplate,
     wakeKeyword: Boolean = false,
+    timeReply: Boolean = false,
     extract: (FloatArray) -> FloatArray,
 ): SpeakerDiagnostic {
     // Count only the retained, preprocessed frames, not the raw KWS interval.
     val shortWake = wakeKeyword && audio.voicedMs in MIN_WAKE_VOICED_MS until 1000
+    val shortTime = timeReply && audio.voicedMs in MIN_WAKE_VOICED_MS until 1000
     val reason = when (audio.issue) {
         SpeakerSegmentIssue.CLIPPED -> SpeakerReason.CLIPPED
         SpeakerSegmentIssue.NOISY -> SpeakerReason.NOISY
         SpeakerSegmentIssue.TOO_QUIET -> SpeakerReason.TOO_QUIET
         SpeakerSegmentIssue.SILENT -> SpeakerReason.TOO_SHORT
-        else -> if (audio.voicedMs < 1000 && !shortWake) SpeakerReason.TOO_SHORT else SpeakerReason.MISMATCH
+        else -> if (audio.voicedMs < 1000 && !shortWake && !shortTime) SpeakerReason.TOO_SHORT else SpeakerReason.MISMATCH
     }
     val base = SpeakerDiagnostic(
         reason, threshold, audio.voicedMs, legacy = template.segments.isEmpty(), shortWake = shortWake,

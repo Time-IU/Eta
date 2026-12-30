@@ -3,11 +3,11 @@
     <string name="wake_off">关闭</string>
     <string name="wake_screen_on">亮屏且已解锁</string>
     <string name="wake_always">锁屏或熄屏也监听</string>
-    <string name="wake_note">请说出选中的唤醒词。唤醒词在本机识别，可在通知栏停止。熄屏监听更耗电，需将 Eta 设为默认数字助理，系统可能要求解锁。重启后不会自动监听。</string>
+    <string name="wake_note">请说出选中的唤醒词。唤醒词在本机识别。通知关闭时，选择监听模式后仍可监听，但通知栏不会显示提醒。要停止，请在「语音设置 → 语音唤醒」中选择「关闭」。熄屏监听更耗电，需将 Eta 设为默认数字助理，系统可能要求解锁。重启后不会自动监听。如果系统因权限变更停止监听，请重新选择监听模式。</string>
     <string name="wake_idle">当前未监听</string>
     <string name="wake_listening">Eta 正在监听唤醒词</string>
-    <string name="wake_failed">无法启动或继续语音唤醒，请检查麦克风和通知权限。</string>
-    <string name="wake_permission">请允许麦克风和通知权限后再开启语音唤醒。</string>
+    <string name="wake_failed">无法启动或继续语音唤醒，请检查麦克风权限后重试。</string>
+    <string name="wake_permission">请允许使用麦克风后再开启语音唤醒。</string>
     <string name="wake_enable_recognition">请先开启语音识别。</string>
     <string name="wake_unlock_hint">已识别到唤醒词，解锁后继续。</string>
     <string name="wake_setup">请允许显示悬浮窗；使用锁屏唤醒还需将 Eta 设为默认数字助理。</string>

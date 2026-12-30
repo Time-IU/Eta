@@ -4,6 +4,10 @@ import java.util.concurrent.CancellationException
 
 /** Validation is the only gateway to export and opt-in compatibility viewing. */
 internal class SvgPreview<T : Any> private constructor(val document: SafeSvg, val bitmap: T?) {
+    // Every validated clipPath has an ID. Keep clipping on the budgeted native renderer,
+    // even after a successful draw: WebView would rasterize the SVG under different limits.
+    val compatibilityDocument: SafeSvg? = document.takeUnless { doc -> doc.ids.values.any { it.tag == "clipPath" } }
+
     companion object {
         fun <T : Any> prepare(
             source: String,

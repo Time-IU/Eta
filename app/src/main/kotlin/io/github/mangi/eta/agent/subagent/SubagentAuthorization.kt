@@ -5,6 +5,7 @@ import io.github.mangi.eta.data.model.CommanderSettings
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderModel
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.SubagentModelGrant
 import io.github.mangi.eta.data.model.SubagentModelIndex
 import io.github.mangi.eta.data.model.SubagentProfileDefault
 import io.github.mangi.eta.data.model.SubagentSettings
@@ -113,6 +114,23 @@ internal class SubagentAuthorization(
             throw Denied(Reason.EFFORT_NOT_GRANTED)
         }
         return effort
+    }
+
+    // In conversation mode the parent actually runs on the conversation model, not the legacy
+    // commander override. Both the team and grants pages must preview this same choice.
+    fun conversationConflict(team: CommanderSettings, primaryKey: String?, editing: TeamMember? = null): DraftError? =
+        validateDraft(team.copy(choice = SubagentProfileDefault()), primaryKey, editing)
+
+    /** Settings UI only: an explicit approval for the displayed provider + record, never a name. */
+    fun confirmFollowGrant(
+        team: CommanderSettings, primaryKey: String?, confirmedKey: String?, editing: TeamMember? = null,
+    ): SubagentSettings? {
+        if (confirmedKey == null || confirmedKey != primaryKey || confirmedKey in grants) return null
+        if (index.resolve(confirmedKey)?.dispatchKey != confirmedKey) return null
+        if (conversationConflict(team, primaryKey, editing)?.reason != Reason.COMMANDER_NOT_GRANTED) return null
+        // Do not normalize or merge existing restrictions, including duplicate or unresolved grants.
+        val updated = settings.effectiveGrants + SubagentModelGrant(confirmedKey)
+        return settings.copy(allowedModelIds = updated.map { it.modelId }.distinct(), allowedGrants = updated)
     }
 
     /** Changing commander only affects members that follow it, not unrelated fixed choices. */

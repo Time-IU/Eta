@@ -87,10 +87,13 @@ internal suspend fun checkWakeRound(
     onDiagnostic: ((SpeakerDiagnostic) -> Unit)? = null,
     beforeRecording: () -> Boolean = { true },
     onReleased: () -> Unit = {},
+    onKeywordHit: () -> Unit = {},
+    onWakeReference: ((String) -> Unit)? = null,
 ): WakeCheck {
     val owner = currentCoroutineContext().job
     val revision = SpeakerFilter.revision.value
     val filtered = SpeakerFilter.enabled(context)
+    var reference: WakeReference? = null
     val speaker = if (filtered) WakeSpeakerWindow() else null
     fun active() = owner.isActive && SpeakerFilter.revision.value == revision &&
         allowed() && SpeakerFilter.enabled(context) == filtered
@@ -100,6 +103,7 @@ internal suspend fun checkWakeRound(
                 readWakeKeyword(spotter, keyword, ::active, windowMs, onReady, verifying, speaker, beforeRecording)
             } finally { onReleased() }
         } ?: return WakeCheck.MISSED
+        onKeywordHit()
         if (!active()) return WakeCheck.MISSED
         if (speaker == null) return WakeCheck.DETECTED
         if (!detected.hasWakeTiming()) return WakeCheck.UNALIGNED
@@ -110,10 +114,21 @@ internal suspend fun checkWakeRound(
         if (!active()) return WakeCheck.MISSED
         val thresholds = SpeakerFilter.thresholds(context)
         val checked = speaker.checkSpeaker(if (verifying) onDiagnostic else null) { pcm, report ->
-            SpeakerFilter.requireWakeKeywordMatch(context, pcm, thresholds, report)
+            SpeakerFilter.requireWakeKeywordMatch(context, pcm, thresholds, report,
+                onReference = if (verifying || onWakeReference == null) null else { value -> reference = value },
+            )
         }
-        return if (active() && SpeakerFilter.thresholds(context) == thresholds) checked else WakeCheck.MISSED
+        if (!active() || SpeakerFilter.thresholds(context) != thresholds) return WakeCheck.MISSED
+        if (checked == WakeCheck.VERIFIED && onWakeReference != null) {
+            reference?.let {
+                val token = WakeReferences.offer(it, revision)
+                reference = null
+                onWakeReference(token)
+            }
+        }
+        return checked
     } finally {
+        reference?.clear()
         speaker?.clear()
     }
 }

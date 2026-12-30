@@ -12,7 +12,6 @@ import org.xml.sax.SAXException
 import org.xml.sax.SAXParseException
 import org.xml.sax.helpers.DefaultHandler
 
-private const val MAX_BYTES = 96 * 1024
 private const val SVG_NS = "http://www.w3.org/2000/svg"
 private const val XLINK_NS = "http://www.w3.org/1999/xlink"
 private val shapes = setOf("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text")
@@ -36,6 +35,7 @@ internal class SvgNode(val tag: String, val attrs: Map<String, String>) {
     val children = mutableListOf<SvgNode>()
     val text = StringBuilder()
     operator fun get(key: String) = attrs[key]
+    val clipPathId: String? get() = this["clip-path"]?.drop(5)?.dropLast(1)
     fun number(key: String, default: Float = 0f) = this[key]?.removeSuffix("px")?.toFloat() ?: default
 }
 
@@ -77,8 +77,10 @@ internal class SafeSvg private constructor(
     }
 
     companion object {
+        const val MAX_SOURCE_BYTES = 96 * 1024
+
         fun parse(source: String, onRejected: (SvgRejection) -> Unit = {}): SafeSvg? = try {
-            if (source.length > MAX_BYTES || source.toByteArray().size > MAX_BYTES) {
+            if (source.length > MAX_SOURCE_BYTES || source.toByteArray().size > MAX_SOURCE_BYTES) {
                 throw SvgRejected(SvgRejection.SizeLimit)
             }
             // No DTD, CDATA, entities or processing instructions reach the XML parser. Allow ordinary comments.
@@ -214,6 +216,7 @@ private class SvgReader : DefaultHandler() {
     lateinit var root: SvgNode
     val ids = mutableMapOf<String, SvgNode>()
     private val stack = ArrayDeque<SvgNode>()
+    private val clipGeometryIds = mutableSetOf<String>()
     private var elements = 0
     private var attributes = 0
     private var paths = 0
@@ -227,9 +230,14 @@ private class SvgReader : DefaultHandler() {
         require(++elements <= 1200 && stack.size < 24 && a.length <= 32)
         attributes += a.length
         require(attributes <= 6000)
-        when (stack.lastOrNull()?.tag) {
+        val parent = stack.lastOrNull()?.tag
+        when (parent) {
             null -> require(qName == "svg" && !::root.isInitialized)
-            "svg", "g", "defs" -> require(qName in shapes || qName in gradients || qName in setOf("g", "defs", "use", "title", "desc"))
+            "svg", "g", "defs" -> require(
+                qName in shapes || qName in gradients || qName in setOf("g", "defs", "use", "title", "desc") ||
+                    (parent == "defs" && qName == "clipPath"),
+            )
+            "clipPath" -> require(qName == "use" && stack.last().children.isEmpty())
             "linearGradient", "radialGradient" -> require(qName == "stop" && stack.last().children.size < 32)
             else -> error("child")
         }
@@ -245,6 +253,9 @@ private class SvgReader : DefaultHandler() {
                 "id" -> require(v.matches(identifier))
                 "role", "aria-labelledby", "aria-label", "version" -> return // inert metadata
                 "href" -> require(qName == "use" && v.startsWith('#') && v.drop(1).matches(identifier))
+                "clip-path" -> require(
+                    qName == "g" && v.startsWith("url(#") && v.endsWith(')') && v.drop(5).dropLast(1).matches(identifier),
+                )
                 "preserveAspectRatio" -> require(qName == "svg" && v in setOf("xMidYMid", "xMidYMid meet"))
                 "gradientUnits" -> require(qName in gradients && v in setOf("objectBoundingBox", "userSpaceOnUse"))
                 "viewBox" -> require(qName == "svg" && svgNumbers(v).size == 4)
@@ -302,6 +313,9 @@ private class SvgReader : DefaultHandler() {
             }
             require(attrs.put(key, v) == null)
         }
+        // Enforce exact raw attributes here, before metadata or empty style can be dropped.
+        if (qName == "clipPath") require(a.length == 1 && a.getQName(0) == "id")
+        if (parent == "clipPath") require(a.length == 1 && a.getQName(0) in setOf("href", "xlink:href"))
         for (i in 0 until a.length) {
             val key = a.getQName(i)
             val value = a.getValue(i)
@@ -315,7 +329,12 @@ private class SvgReader : DefaultHandler() {
             } else put(if (key == "xlink:href") "href" else key, value)
         }
         val node = SvgNode(qName, attrs)
-        node["id"]?.let { require(ids.put(it, node) == null) }
+        node["id"]?.let {
+            require(ids.put(it, node) == null)
+            if (parent == "defs" && qName == "path" && a.length == 2 && attrs.keys == setOf("id", "d")) {
+                clipGeometryIds.add(it)
+            }
+        }
         if (stack.isEmpty()) root = node else stack.last().children.add(node)
         stack.addLast(node)
     }
@@ -332,6 +351,7 @@ private class SvgReader : DefaultHandler() {
         val n = stack.removeLast()
         when (qName) {
             "use" -> require(n["href"] != null)
+            "clipPath" -> require(n.children.size == 1)
             "path" -> require(n["d"] != null)
             "polyline", "polygon" -> require(n["points"] != null)
             "circle" -> require(n.number("r") in 0.001f..8192f)
@@ -360,7 +380,7 @@ private class SvgReader : DefaultHandler() {
         var budget = 240_000
         var nodes = 0
         var visibleShapes = 0
-        fun visit(n: SvgNode, depth: Int, scale: Float, visible: Boolean) {
+        fun visit(n: SvgNode, depth: Int, scale: Float, visible: Boolean, clipped: Boolean = false) {
             require(depth <= 32 && ++nodes <= 2400)
             budget -= n.attrs.values.sumOf { it.length } + n.text.length
             require(budget >= 0)
@@ -377,12 +397,26 @@ private class SvgReader : DefaultHandler() {
                 require(factor in 0.001f..64f)
             }
             if (visible && n.tag in shapes) visibleShapes++
+            if (n.tag == "clipPath") {
+                require(n.children.single()["href"]!!.drop(1) in clipGeometryIds)
+            }
+            val clip = n.clipPathId
+            if (clip != null) {
+                require(!clipped) // Also reject cascades reached through ordinary <use> replay.
+                val target = requireNotNull(ids[clip])
+                require(target.tag == "clipPath")
+                // Charge the definition, use and geometry again for each expanded application.
+                visit(target, depth + 1, factor, visible = false)
+            }
+            val insideClip = clipped || clip != null
             n["href"]?.let {
                 val target = requireNotNull(ids[it.drop(1)])
                 require(target.tag == "g" || target.tag in shapes)
-                visit(target, depth + 1, factor, visible)
+                visit(target, depth + 1, factor, visible, insideClip)
             }
-            n.children.forEach { visit(it, depth + 1, factor, visible && n.tag != "defs") }
+            n.children.forEach {
+                visit(it, depth + 1, factor, visible && n.tag != "defs" && n.tag != "clipPath", insideClip)
+            }
         }
         visit(root, 1, 1f, true)
         require(visibleShapes in 1..768)

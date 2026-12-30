@@ -1,0 +1,15 @@
+<resources>
+    <string name="locked_todo_summary">Eta asks for missing times on dated tasks. Timed tasks alert 3 minutes early or at the due time if too close. Untimed tasks have no alert.</string>
+    <string name="locked_todo_empty">No local to-dos yet.</string>
+    <string name="locked_todo_manage_failed">Could not read or update local to-dos.</string>
+    <string name="locked_todo_open">To do</string>
+    <string name="locked_todo_done">Completed</string>
+    <string name="locked_todo_clear">Clear completed to-dos</string>
+    <string name="locked_todo_not_run">Lock screen action not performed.</string>
+    <string name="locked_todo_reminder_time_required">Say the day and task together. No reminder created.</string>
+    <string name="locked_todo_reminder_unavailable">No clear time or task. Nothing created. Try “提醒我后天早上八点买鱼”.</string>
+    <string name="locked_todo_created">Added to Eta to-dos on this device (no reminder).</string>
+    <string name="locked_todo_full">Local to-do list is full. Unlock to manage it.</string>
+    <string name="locked_todo_failed">Could not add the to-do.</string>
+    <string name="locked_todo_countdown">Adding an untimed to-do in %1$d s</string>
+</resources>

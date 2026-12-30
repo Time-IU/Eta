@@ -21,5 +21,7 @@
     <string name="markdown_svg_native">Native view</string>
     <string name="markdown_svg_compat_error">Compatibility view unavailable.</string>
     <string name="markdown_svg_native_error">Native preview unavailable. Try compatibility view or save the validated SVG.</string>
+    <string name="markdown_svg_clip_native_only">For safety, SVGs with clipping use only native preview.</string>
+    <string name="markdown_svg_clip_native_error">Native preview unavailable. For safety, compatibility view is disabled for SVGs with clipping. You can still view the source or save the validated SVG.</string>
     <string name="markdown_svg_saved_preview">HD unavailable. Preview-size PNG saved in Pictures/Eta.</string>
 </resources>

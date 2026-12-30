@@ -10,6 +10,7 @@ internal class SpeakerAudio(
     val issue: SpeakerSegmentIssue?,
     private val clearFrames: Int,
     private val clippedFrames: Int = 0,
+    val rawRms: Double = 0.0,
 ) {
     val voicedMs get() = samples.size / 16
     fun enrollmentIssue(): SpeakerSegmentIssue? = when {
@@ -30,7 +31,7 @@ internal fun prepareSpeakerAudio(pcm: ByteArray, length: Int = pcm.size): Speake
     val frames = length / (FRAME * 2)
     val rms = DoubleArray(frames)
     var clippedFrames = 0
-    var broadband = 0
+    val noisy = BooleanArray(frames)
     for (i in rms.indices) {
         var power = 0L
         var rails = 0
@@ -49,7 +50,7 @@ internal fun prepareSpeakerAudio(pcm: ByteArray, length: Int = pcm.size): Speake
             continue
         }
         rms[i] = sqrt(power.toDouble() / FRAME)
-        if (rms[i] >= 80 && crossings in 115..215) broadband++
+        noisy[i] = rms[i] >= 80 && crossings in 115..215
     }
     // Skipped frames have zero RMS and sort first.
     val levels = rms.sortedArray()
@@ -61,6 +62,8 @@ internal fun prepareSpeakerAudio(pcm: ByteArray, length: Int = pcm.size): Speake
         rms[i] >= gate || (rms[i] >= gate * 0.55 &&
             ((i > 0 && rms[i - 1] >= gate) || (i + 1 < frames && rms[i + 1] >= gate)))
     }
+    // Same population for the noise fraction numerator and denominator.
+    val broadband = keep.indices.count { keep[it] && noisy[it] }
     val count = keep.count { it }
     val clear = rms.count { it >= maxOf(gate, 300.0) }
     val issue = when {
@@ -82,9 +85,10 @@ internal fun prepareSpeakerAudio(pcm: ByteArray, length: Int = pcm.size): Speake
             samples[index++] = value.toFloat()
         }
     }
+    val rawRms = if (count > 0) sqrt(power / count) else 0.0
     if (count > 0) {
-        val gain = minOf(8.0, 3000.0 / sqrt(power / count), 31000.0 / peak) / 32768.0
+        val gain = minOf(8.0, 3000.0 / rawRms, 31000.0 / peak) / 32768.0
         for (i in samples.indices) samples[i] = (samples[i] * gain).toFloat()
     }
-    return SpeakerAudio(samples, issue, clear, clippedFrames)
+    return SpeakerAudio(samples, issue, clear, clippedFrames, rawRms)
 }

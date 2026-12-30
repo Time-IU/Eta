@@ -163,6 +163,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     @Volatile
     private var entryShownUptimeMs = 0L
     private var entryInputPending = false
+    private var entryWakeReferenceToken: String? = null
     private var entryWakeMode: WakeMode? = null
     private var lockedWakeDraftEntry = false
     private var entryEntranceComplete by mutableStateOf(false)
@@ -234,7 +235,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             ACTION_SHOW -> showEntry(
                 intent.getStringExtra(EXTRA_SCREEN_CONTEXT_ID),
                 wakeEntryMode(intent.getStringExtra(EXTRA_WAKE_MODE), intent.hasExtra(EXTRA_WAKE_MODE)),
-                startId,
+                startId, wakeReferenceToken = intent.getStringExtra(EXTRA_WAKE_REFERENCE),
             )
             ACTION_LOCKED_WAKE_DRAFT -> {
                 val token = intent.getStringExtra(EXTRA_LOCKED_WAKE_TOKEN)
@@ -267,7 +268,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private fun acceptsLockedWakeDraft() = EtaWakeService.activeMode.value == WakeMode.ALWAYS &&
         mayPresentWakeEntry(WakeMode.ALWAYS) && Settings.canDrawOverlays(this)
 
-    private fun showEntry(screenContextId: String?, wakeMode: WakeMode?, startId: Int, lockedWakeDraft: String? = null) {
+    private fun showEntry(screenContextId: String?, wakeMode: WakeMode?, startId: Int, lockedWakeDraft: String? = null,
+        wakeReferenceToken: String? = null,
+    ) {
         if (!mayPresentWakeEntry(wakeMode)) {
             if (entryScreenContext?.id != screenContextId) EtaAssistantScreenContexts.release(screenContextId)
             // Do not close an existing entry because a different, stale request was denied.
@@ -300,6 +303,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             entryScreenContext = EtaAssistantScreenContexts.find(screenContextId)
         }
         removeWindow()
+        entryWakeReferenceToken = wakeReferenceToken.takeIf { wakeMode != null }
         entryWakeMode = wakeMode
         lockedWakeDraftEntry = lockedWakeDraft != null
         val generation = ++entryGeneration
@@ -381,7 +385,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         entryInputPending = false
         if (canRecord) {
             val guard = wakeMode?.let { mode -> WakeCaptureGuard { wakeRecognitionEnabled && mayPresentWakeEntry(mode) } }
-            startSpeech(captureAllowed = guard)
+            val token = entryWakeReferenceToken
+            entryWakeReferenceToken = null
+            startSpeech(captureAllowed = guard, wakeReferenceToken = token)
         } else {
             if (settings.recognitionEnabled) {
                 speechState = EtaSpeechState(errorRes = R.string.voice_audio_permission)
@@ -473,7 +479,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
 
     private fun startSpeech(holdToTalk: Boolean = false) = startSpeech(holdToTalk, captureAllowed = null)
 
-    private fun startSpeech(holdToTalk: Boolean = false, captureAllowed: (() -> Boolean)?) {
+    private fun startSpeech(holdToTalk: Boolean = false, captureAllowed: (() -> Boolean)?, wakeReferenceToken: String? = null) {
         if (captureAllowed?.invoke() == false) return
         val settings = speechSettings ?: return
         if (activeRunId != null || !settings.recognitionEnabled) return
@@ -500,7 +506,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         speechLevel = 0f
         speechHeld = holdToTalk
         speechState = EtaSpeechState(phase = EtaSpeechPhase.STARTING, holdToTalk = holdToTalk)
-        speechInput.start(settings = settings, holdToTalk = holdToTalk, captureAllowed = captureAllowed)
+        val effective = if (captureAllowed != null && !holdToTalk) {
+            settings.copy(autoSendSilenceMs = wakeCommandPauseMs(settings.autoSendSilenceMs))
+        } else settings
+        speechInput.start(settings = effective, holdToTalk = holdToTalk, captureAllowed = captureAllowed,
+            wakeReferenceToken = wakeReferenceToken)
     }
 
     private fun cancelSpeech() {
@@ -1199,12 +1209,15 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             }.onFailure { lockedWakeHandoff.clear(token) }
         }
 
-        fun show(context: Context, screenContextId: String?, wakeMode: WakeMode? = null) {
+        fun show(context: Context, screenContextId: String?, wakeMode: WakeMode? = null, wakeReferenceToken: String? = null) {
             context.applicationContext.startService(
                 Intent(context.applicationContext, EtaAssistantOverlayService::class.java)
                     .setAction(ACTION_SHOW)
                     .putExtra(EXTRA_SCREEN_CONTEXT_ID, screenContextId)
-                    .apply { if (wakeMode != null) putExtra(EXTRA_WAKE_MODE, wakeMode.name) },
+                    .apply {
+                        if (wakeMode != null) putExtra(EXTRA_WAKE_MODE, wakeMode.name)
+                        if (wakeReferenceToken != null) putExtra(EXTRA_WAKE_REFERENCE, wakeReferenceToken)
+                    },
             )
         }
 
